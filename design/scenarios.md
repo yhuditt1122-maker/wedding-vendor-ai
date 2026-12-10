@@ -13,8 +13,22 @@ key terms.
 
 ## 2. Ask the couple for a missing term
 
-When a required term is missing, the assistant asks one question about
-it and records the answer as coming from the couple, not the contract.
+When a contract states no amount (no total, and no price per guest with
+a minimum), ordinary code decides to ask. The model then runs a short
+chat with the couple about that one amount: it asks a question, and if
+the answer is ambiguous it asks one clarifying question. The chat is
+capped at three questions. If the couple does not know, or the cap is
+reached, the amount stays unknown and the vendor is listed as not
+counted. An amount the couple gives is recorded as coming from the
+couple, not the contract, and the output says so.
+
+Contract: "DJ Noam, music for the evening. Price to be agreed."
+
+| Case | Chat | Result |
+| --- | --- | --- |
+| A direct answer | Assistant: What is the total amount you will pay DJ Noam?<br>Couple: 4500 | 4500, stated by the couple, not in the contract |
+| An ambiguous answer | Assistant: Could you please tell me the total amount you will pay this vendor?<br>Couple: 4500, I think it was per hour<br>Assistant: Just to be sure, is 4500 the total amount for the whole contract, or is it per hour?<br>Couple: Five hours, so 22500 in total | 22500, stated by the couple, not in the contract |
+| The couple does not know | Assistant: What is the total amount you will pay this vendor?<br>Couple: No idea yet, we haven't agreed | Amount unknown; DJ Noam listed as not counted |
 
 ## 3. Flag a contradiction between two contracts
 

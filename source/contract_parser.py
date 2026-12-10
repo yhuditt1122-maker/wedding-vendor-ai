@@ -1,6 +1,7 @@
-"""Extract structured terms from a vendor contract with one LLM call."""
+"""Every call to the model: contract extraction, and the short chat that
+asks the couple for a total the contract does not state."""
 
-from typing import Optional
+from typing import Callable, Literal, Optional
 
 from dotenv import load_dotenv
 from openai import OpenAI
@@ -54,4 +55,72 @@ def extract_contract_terms(contract_text: str) -> ContractTerms:
     terms = response.choices[0].message.parsed
     if terms is None:
         raise ValueError("The model did not return structured contract terms.")
-    return ContractTerms(**terms.model_dump())
+    contract = ContractTerms(**terms.model_dump())
+    if contract.total_amount is not None:
+        contract.total_amount_source = "contract"
+    return contract
+
+
+# --- Scenario 2: ask the couple for a missing total -----------------------
+
+MAX_QUESTIONS = 3
+
+CHAT_PROMPT = f"""You help a couple record the total price of one wedding
+vendor contract. The contract does not state that total. Ordinary code has
+already decided that you must ask for it; you only run this short chat.
+The contract text is context only: that it lacks a price is why you ask.
+- Your first turn is always status "ask". Ask one short, friendly question for the total amount the couple will pay
+  this vendor. Use the language the couple writes in; English at first.
+- Return status "answered" with total_amount only when the couple has
+  stated one total sum for the whole contract. Copy the number; never
+  multiply, add or estimate.
+- If the answer is ambiguous (a bare number that may be per hour or per
+  guest, a range, a rate), ask one clarifying question for the total.
+- Only after the couple has replied: if they say they do not know, that the price is not agreed yet,
+  or will not say, return status "unknown".
+- Never ask about anything except this one total.
+- You may ask at most {MAX_QUESTIONS} questions in the whole chat."""
+
+
+class AmountChatTurn(BaseModel):
+    """One model turn in the chat about a missing total."""
+
+    status: Literal["ask", "answered", "unknown"]
+    question: Optional[str] = Field(None, description="The question, when status is ask")
+    total_amount: Optional[float] = Field(None, description="The total, when status is answered")
+
+
+def ask_couple_for_total(
+    contract: ContractTerms,
+    contract_text: str,
+    ask_couple: Callable[[str], str],
+) -> Optional[float]:
+    """Run the bounded chat; return the couple's stated total, or None.
+
+    ask_couple shows a question and returns the couple's reply. The whole
+    history goes with every call, so a clarifying question has its context.
+    """
+    client = OpenAI()
+    vendor = contract.vendor_name or "this vendor"
+    messages = [
+        {"role": "system", "content": CHAT_PROMPT},
+        {"role": "user", "content": f"Contract with {vendor}:\n{contract_text}"},
+    ]
+    questions_asked = 0
+    while True:
+        response = client.chat.completions.parse(
+            model=MODEL, messages=messages, response_format=AmountChatTurn
+        )
+        turn = response.choices[0].message.parsed
+        if turn is None:
+            return None
+        if turn.status == "answered":
+            return turn.total_amount
+        if turn.status != "ask" or not turn.question or questions_asked >= MAX_QUESTIONS:
+            return None
+        reply = ask_couple(turn.question).strip()
+        questions_asked += 1
+        if not reply:
+            return None
+        messages.append({"role": "assistant", "content": turn.question})
+        messages.append({"role": "user", "content": reply})
