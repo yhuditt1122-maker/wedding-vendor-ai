@@ -12,12 +12,22 @@ from typing import Optional
 
 from source.contract_parser import extract_contract_terms
 
-FIELDS = ("total_amount", "price_per_guest", "minimum_guests")
-SHORT = {"total_amount": "total", "price_per_guest": "per_guest", "minimum_guests": "minimum"}
+FIELDS = ("total_amount", "price_per_guest", "minimum_guests", "capacity")
+SHORT = {
+    "total_amount": "total",
+    "price_per_guest": "per_guest",
+    "minimum_guests": "minimum",
+    "capacity": "capacity",
+}
 
 
-def expect(total=None, per_guest=None, minimum=None) -> dict:
-    return {"total_amount": total, "price_per_guest": per_guest, "minimum_guests": minimum}
+def expect(total=None, per_guest=None, minimum=None, capacity=None) -> dict:
+    return {
+        "total_amount": total,
+        "price_per_guest": per_guest,
+        "minimum_guests": minimum,
+        "capacity": capacity,
+    }
 
 
 # Do not reuse the examples in contract_parser.py's prompt or in
@@ -74,7 +84,7 @@ CASES = [
      "אולם האירועים 'הדקל'. קיבולת האולם: 300 איש. מקדמה של 5,000 ש\"ח תשולם "
      "בחתימה על החוזה. יתרת התשלום תיקבע לפי מספר האורחים הסופי שיימסר שבועיים "
      "לפני האירוע.",
-     expect()),
+     expect(capacity=300)),
 
     # --- Failures that happened ---
     ("past failure", "'Price to be agreed'",

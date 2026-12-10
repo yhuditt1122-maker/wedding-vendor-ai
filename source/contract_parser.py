@@ -18,13 +18,20 @@ Use only what the contract text states. Never guess, estimate or compute
 a value: if a term is not stated explicitly, return null for it.
 - total_amount: the total contract price as one stated sum. If the
   contract gives only a price per guest or per unit, return null.
+  A number written in words is still a number: write it in digits.
+  Transcribing a written-out number is not a calculation; multiplying,
+  adding or deriving a value is.
 - paid_amount: a sum the contract says has already been paid. A deposit
   that is due on signing is not paid yet unless the text says it was paid.
 - next_due_date: the date of the next payment, as YYYY-MM-DD, only if the
   contract gives a calendar date.
 - cancellation_policy: the cancellation terms, in one short sentence.
 - price_per_guest: the stated price per guest or per portion.
-- minimum_guests: the stated minimum number of guests or portions.
+- minimum_guests: a number of guests or portions the couple pays for even
+  if fewer come ("minimum", "guaranteed", "at least"). A capacity or a
+  maximum is never a minimum.
+- capacity: the most guests the vendor or place can take ("capacity",
+  "seats", "up to", "maximum"). It is an upper limit, not a minimum.
 Copy numbers as written. Do not multiply, add or fill in any value.
 Amounts are plain numbers in the contract's currency, without symbols."""
 
@@ -38,7 +45,8 @@ class ExtractedTerms(BaseModel):
     next_due_date: Optional[str] = Field(None, description="Next payment date, YYYY-MM-DD")
     cancellation_policy: Optional[str] = Field(None, description="Cancellation terms")
     price_per_guest: Optional[float] = Field(None, description="Stated price per guest or portion")
-    minimum_guests: Optional[int] = Field(None, description="Stated minimum guests or portions")
+    minimum_guests: Optional[int] = Field(None, description="Guests or portions paid for even if fewer come")
+    capacity: Optional[int] = Field(None, description="Most guests the vendor or place can take; an upper limit")
 
 
 def extract_contract_terms(contract_text: str) -> ContractTerms:

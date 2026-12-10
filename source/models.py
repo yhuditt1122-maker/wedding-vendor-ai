@@ -18,6 +18,8 @@ class ContractTerms:
     cancellation_policy: Optional[str]
     price_per_guest: Optional[float] = None
     minimum_guests: Optional[int] = None
+    # The most guests the vendor can take (e.g. a hall's seats). Not a minimum.
+    capacity: Optional[int] = None
     # Where total_amount came from: "contract", "couple", or None if unknown.
     total_amount_source: Optional[str] = None
 
