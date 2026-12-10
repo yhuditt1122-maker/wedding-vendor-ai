@@ -1,14 +1,52 @@
-"""Stub implementation for extracting structured terms from vendor contracts."""
+"""Extract structured terms from a vendor contract with one LLM call."""
+
+from typing import Optional
+
+from dotenv import load_dotenv
+from openai import OpenAI
+from pydantic import BaseModel, Field
 
 from source.models import ContractTerms
 
+load_dotenv()
+
+MODEL = "gemini-3.5-flash-lite"
+
+SYSTEM_PROMPT = """You extract key terms from a wedding vendor contract.
+Use only what the contract text states. Never guess, estimate or compute
+a value: if a term is not stated explicitly, return null for it.
+- total_amount: the total contract price as one stated sum. If the
+  contract gives only a price per guest or per unit, return null.
+- paid_amount: a sum the contract says has already been paid. A deposit
+  that is due on signing is not paid yet unless the text says it was paid.
+- next_due_date: the date of the next payment, as YYYY-MM-DD, only if the
+  contract gives a calendar date.
+- cancellation_policy: the cancellation terms, in one short sentence.
+Amounts are plain numbers in the contract's currency, without symbols."""
+
+
+class ExtractedTerms(BaseModel):
+    """The model's output. Every field is optional so nothing is invented."""
+
+    vendor_name: Optional[str] = Field(None, description="Vendor or business name")
+    total_amount: Optional[float] = Field(None, description="Total contract price")
+    paid_amount: Optional[float] = Field(None, description="Amount already paid")
+    next_due_date: Optional[str] = Field(None, description="Next payment date, YYYY-MM-DD")
+    cancellation_policy: Optional[str] = Field(None, description="Cancellation terms")
+
 
 def extract_contract_terms(contract_text: str) -> ContractTerms:
-    """Stub returning sample structured contract terms for Scenario 1."""
-    return ContractTerms(
-        vendor_name="Sample Wedding Vendor",
-        total_amount=15000.0,
-        paid_amount=5000.0,
-        next_due_date="2027-01-15",
-        cancellation_policy="30 days notice",
+    """Return the contract's terms; a term the text does not state is None."""
+    client = OpenAI()  # reads OPENAI_API_KEY and OPENAI_BASE_URL from .env
+    response = client.chat.completions.parse(
+        model=MODEL,
+        messages=[
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": contract_text},
+        ],
+        response_format=ExtractedTerms,
     )
+    terms = response.choices[0].message.parsed
+    if terms is None:
+        raise ValueError("The model did not return structured contract terms.")
+    return ContractTerms(**terms.model_dump())
