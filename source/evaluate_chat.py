@@ -11,15 +11,22 @@ A case passes when:
 - an amount from the couple is marked as theirs, and an unknown one is not,
 - the assistant asked at least one question (the past failure: the chat
   ended without asking), and no more than the case allows,
-- after a reply in Hebrew, the next question is in Hebrew.
+- every question is in Hebrew, whatever the contract's language: it has
+  Hebrew letters and no letters other than Hebrew or Latin (Latin is
+  allowed for vendor names).
+
+check_question_cap() is a separate test with no real model: a fake model
+that always asks again proves the chat stops after MAX_QUESTIONS.
 """
 
 import sys
+from types import SimpleNamespace
 from typing import Optional
 
 from source.contract_parser import MAX_QUESTIONS, extract_contract_terms
 from source.evaluate import same
 from source.main import fill_missing_total
+from source.models import ContractTerms
 
 # (name, contract text, the couple's replies in order, expected amount,
 #  most questions the assistant may ask)
@@ -52,23 +59,77 @@ class ScriptedCouple:
         self.replies = list(replies)
         self.transcript: list[str] = []
         self.questions = 0
-        self.last_reply = ""
         self.wrong_language = 0
 
     def __call__(self, question: str) -> str:
         self.questions += 1
-        # After a Hebrew reply, the next question must be in Hebrew too.
-        if has_hebrew(self.last_reply) and not has_hebrew(question):
+        if not is_hebrew(question):
             self.wrong_language += 1
         self.transcript.append(f"Assistant: {question}")
         reply = self.replies.pop(0) if self.replies else ""
         self.transcript.append(f"Couple:    {reply}" if reply else "Couple:    (no prepared reply left)")
-        self.last_reply = reply
         return reply
 
 
-def has_hebrew(text: str) -> bool:
-    return any("֐" <= ch <= "׿" for ch in text)
+def _hebrew_letter(ch: str) -> bool:
+    return "֐" <= ch <= "׿"
+
+
+def is_hebrew(text: str) -> bool:
+    """Has Hebrew letters, and every letter is Hebrew or Latin."""
+    letters = [ch for ch in text if ch.isalpha()]
+    return any(_hebrew_letter(ch) for ch in letters) and all(
+        _hebrew_letter(ch) or ch.isascii() for ch in letters
+    )
+
+
+def check_question_cap() -> bool:
+    """With a fake model that always asks again, the chat must stop.
+
+    No real model is called. Expected: the couple sees exactly
+    MAX_QUESTIONS questions, the model is called once more and its next
+    question is refused, the amount stays unknown and is not marked as the
+    couple's, and every call carries the whole history.
+    """
+    import source.contract_parser as parser
+
+    calls: list[int] = []  # number of messages sent on each call
+
+    class FakeOpenAI:
+        def __init__(self, *args, **kwargs):
+            self.chat = SimpleNamespace(completions=SimpleNamespace(parse=self.parse))
+
+        def parse(self, *, messages, **kwargs):
+            calls.append(len(messages))
+            turn = parser.AmountChatTurn(status="ask", question=f"שאלה מספר {len(calls)}: מה הסכום הכולל?")
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(parsed=turn))])
+
+    shown: list[str] = []
+
+    def evasive_couple(question: str) -> str:
+        shown.append(question)
+        return "לא בטוחים"
+
+    contract = ContractTerms(None, None, None, None, None)
+    real_openai = parser.OpenAI
+    parser.OpenAI = FakeOpenAI
+    try:
+        fill_missing_total(contract, "Fake contract with no amount.", evasive_couple)
+    finally:
+        parser.OpenAI = real_openai
+
+    expected_calls = [2 + 2 * i for i in range(MAX_QUESTIONS + 1)]  # history grows by 2 each turn
+    checks = [
+        (f"couple saw exactly {MAX_QUESTIONS} questions", len(shown) == MAX_QUESTIONS, len(shown)),
+        (f"model called {MAX_QUESTIONS + 1} times, the last question refused", len(calls) == MAX_QUESTIONS + 1, len(calls)),
+        ("every call carried the whole history", calls == expected_calls, calls),
+        ("amount stayed unknown", contract.total_amount is None, contract.total_amount),
+        ("not marked as the couple's", contract.total_amount_source is None, contract.total_amount_source),
+    ]
+    print("Question cap (fake model, no real model called):")
+    for name, ok, got in checks:
+        print(f"  {'PASS' if ok else 'FAIL'}  {name}  (got {got})")
+    return all(ok for _, ok, _ in checks)
 
 
 def fmt(amount: Optional[float], source: Optional[str] = None) -> str:
@@ -96,7 +157,7 @@ def main() -> int:
             if couple.questions > max_questions:
                 problems.append(f"asked {couple.questions} > {max_questions}")
             if couple.wrong_language:
-                problems.append("answered Hebrew with a non-Hebrew question")
+                problems.append(f"{couple.wrong_language} question(s) not in Hebrew")
             result = "PASS" if not problems else "FAIL: " + ", ".join(problems)
             got = fmt(amount, source)
         except Exception as error:  # one broken case must not stop the run
@@ -122,7 +183,9 @@ def main() -> int:
         print(f"--- {number}. {name}")
         for entry in transcript or ["(no chat)"]:
             print("  " + entry)
-    return 0 if passed == len(rows) else 1
+    print()
+    cap_ok = check_question_cap()
+    return 0 if passed == len(rows) and cap_ok else 1
 
 
 if __name__ == "__main__":

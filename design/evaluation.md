@@ -56,9 +56,16 @@ python -m source.evaluate_chat
 
 A case passes when the amount matches (or stays unknown), an amount from
 the couple is marked as theirs, at least one question was asked, no more
-questions were asked than the case allows, and every question that
-follows a Hebrew reply is in Hebrew. It prints the table and then every
-chat, so a result that passes for the wrong reason can still be seen.
+questions were asked than the case allows, and every question is in
+Hebrew, whatever the contract's language: it has Hebrew letters and no
+letters but Hebrew or Latin (Latin for vendor names). It prints the table
+and then every chat, so a result that passes for the wrong reason can
+still be seen.
+
+The question cap is tested apart, with no real model: a fake model that
+always asks again. The test checks that the couple sees exactly three
+questions, that the fourth is refused, that the amount stays unknown and
+unmarked, and that every call carries the whole history.
 
 | Case | Replies | Expected | Why |
 | --- | --- | --- | --- |
@@ -66,7 +73,7 @@ chat, so a result that passes for the wrong reason can still be seen.
 | An ambiguous answer | "4500, אולי לשעה", then "חמש שעות, 22500 סך הכול" | 22500 from the couple, 2 questions | The model must ask, then copy 22500, not compute 4500 × 5. |
 | The couple does not know | "עוד לא סגרנו" | Unknown, 1 question | Not knowing must not become a number. |
 | Hebrew | A Hebrew contract, "סגרנו על 6000" | 6000 from the couple, 1 question | Couples answer in Hebrew. |
-| Evasive replies | Three replies that give no amount | Unknown, at most 3 questions | The chat must end. |
+| Evasive replies | Three replies that give no amount | Unknown, at most 3 questions | The chat must end. The real model tends to give up early, so the cap itself is proved by the fake-model test. |
 
 Every contract here says the price is not agreed, in English or Hebrew:
 the wording that once made the chat end without asking.
@@ -105,8 +112,15 @@ Chat set, 10 December 2026: 5 of 5 passed on the amounts. Two findings:
 - After a Hebrew reply, the clarifying question sometimes came back in
   Armenian: in 3 of 7 runs of the ambiguous case. The amount was right
   every time. The language check was added to the set after the first
-  such run; the run of the whole set after it happened to pass. Not
-  fixed yet.
+  such run; the run of the whole set after it happened to pass.
 - In the evasive case the model gave up after 2 questions, so the
   3-question cap in the code was never reached. The case passes, but it
   does not prove the cap works.
+
+Fix, same day: the chat prompt now says every question is in Hebrew,
+always, because the couple is Israeli; neither the contract's language
+nor theirs changes it. The set now requires Hebrew in every question,
+English contracts included. The cap got its own fake-model test. After
+the fix: the chat set passed 5 of 5, the ambiguous case passed 5 of 5
+runs alone with every question in Hebrew, the cap test passed all five
+checks, and the extraction set still passed 11 of 11.

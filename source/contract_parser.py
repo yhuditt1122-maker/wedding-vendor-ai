@@ -77,8 +77,11 @@ CHAT_PROMPT = f"""You help a couple record the total price of one wedding
 vendor contract. The contract does not state that total. Ordinary code has
 already decided that you must ask for it; you only run this short chat.
 The contract text is context only: that it lacks a price is why you ask.
-- Your first turn is always status "ask". Ask one short, friendly question for the total amount the couple will pay
-  this vendor. Use the language the couple writes in; English at first.
+- Your first turn is always status "ask". Ask one short, friendly question
+  for the total amount the couple will pay this vendor.
+- Every question is in Hebrew, always. The couple is Israeli. The
+  contract's language and the language of their replies do not change
+  this. Vendor names may stay as written in the contract.
 - Return status "answered" with total_amount only when the couple has
   stated one total sum for the whole contract. Copy the number; never
   multiply, add or estimate.
