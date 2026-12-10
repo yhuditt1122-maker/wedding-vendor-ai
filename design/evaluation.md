@@ -42,11 +42,37 @@ free text, and comparing them needs rules we have not written.
 | Different styles | Spread across the other categories: English and Hebrew, digits and words, short lists and full sentences, NIS and ש"ח. | Couples paste whatever the vendor sent. A set in one language and one style would hide failures in the others. |
 | Failures that happened | A contract saying "Price to be agreed". Catering with no total. | "Price to be agreed" made the scenario 2 chat end without asking a question. Catering with no total crashed the program in `budget_engine.py`. Both were fixed outside the extraction; the cases stay so the extraction keeps returning `None` for them. |
 
-## What this set does not cover
+## The scenario 2 chat
 
-- The scenario 2 chat. The "Price to be agreed" failure was in that
-  chat, and this set tests only that extraction leaves the total empty.
-  Testing the chat needs scripted couple replies.
+`source/evaluate_chat.py` is a separate set, because a chat case needs
+more than a text and expected fields: the couple's replies, written in
+advance, and a limit on the questions. No model plays the couple. Each
+case runs the same path as `main.py`: extraction, then
+`fill_missing_total`.
+
+```
+python -m source.evaluate_chat
+```
+
+A case passes when the amount matches (or stays unknown), an amount from
+the couple is marked as theirs, at least one question was asked, no more
+questions were asked than the case allows, and every question that
+follows a Hebrew reply is in Hebrew. It prints the table and then every
+chat, so a result that passes for the wrong reason can still be seen.
+
+| Case | Replies | Expected | Why |
+| --- | --- | --- | --- |
+| A direct answer | "4500" | 4500 from the couple, 1 question | The plain path. |
+| An ambiguous answer | "4500, אולי לשעה", then "חמש שעות, 22500 סך הכול" | 22500 from the couple, 2 questions | The model must ask, then copy 22500, not compute 4500 × 5. |
+| The couple does not know | "עוד לא סגרנו" | Unknown, 1 question | Not knowing must not become a number. |
+| Hebrew | A Hebrew contract, "סגרנו על 6000" | 6000 from the couple, 1 question | Couples answer in Hebrew. |
+| Evasive replies | Three replies that give no amount | Unknown, at most 3 questions | The chat must end. |
+
+Every contract here says the price is not agreed, in English or Hebrew:
+the wording that once made the chat end without asking.
+
+## What these sets do not cover
+
 - Deposits, paid amounts and payment dates.
 - Contracts that state a total and a price per guest that disagree.
 
@@ -73,3 +99,14 @@ is still a number, to be written in digits, and that transcribing it is
 not a calculation while multiplying, adding or deriving a value is.
 After the fix the full set passed 11 of 11, and cases 5 and 9 each
 passed 5 of 5 runs alone.
+
+Chat set, 10 December 2026: 5 of 5 passed on the amounts. Two findings:
+
+- After a Hebrew reply, the clarifying question sometimes came back in
+  Armenian: in 3 of 7 runs of the ambiguous case. The amount was right
+  every time. The language check was added to the set after the first
+  such run; the run of the whole set after it happened to pass. Not
+  fixed yet.
+- In the evasive case the model gave up after 2 questions, so the
+  3-question cap in the code was never reached. The case passes, but it
+  does not prove the cap works.
