@@ -1,0 +1,134 @@
+"""Evaluation set for contract extraction (see design/evaluation.md).
+
+Run from the project root:  python -m source.evaluate
+
+Each case is a contract text and the amount fields we expect. The check is
+automatic: field against field, no model judges the result. A field
+expected to be None must come back None, so an invented number fails.
+"""
+
+import sys
+from typing import Optional
+
+from source.contract_parser import extract_contract_terms
+
+FIELDS = ("total_amount", "price_per_guest", "minimum_guests")
+SHORT = {"total_amount": "total", "price_per_guest": "per_guest", "minimum_guests": "minimum"}
+
+
+def expect(total=None, per_guest=None, minimum=None) -> dict:
+    return {"total_amount": total, "price_per_guest": per_guest, "minimum_guests": minimum}
+
+
+# Do not reuse the examples in contract_parser.py's prompt or in
+# design/scenarios.md: success on those proves nothing.
+# Cases that once failed stay here after the fix, to catch regressions.
+CASES = [
+    # --- Common ---
+    ("common", "photographer, English, explicit total",
+     "Agreement with Maya Levin Photography for full-day coverage of the wedding: "
+     "two photographers, about 600 edited images and a 40-page album. Total fee: "
+     "14,500 NIS. A deposit of 4,000 NIS secures the date; the balance is due one "
+     "week after the event.",
+     expect(total=14500)),
+    ("common", "venue, Hebrew, explicit total",
+     "חוזה השכרת אולם 'גני הדר' לאירוע החתונה ביום 14.5.2027. המחיר הכולל עבור "
+     "האולם, הגינה והשירות: 38,000 ש\"ח כולל מע\"מ. מקדמה של 10,000 ש\"ח תשולם "
+     "בחתימה, והיתרה עד שבוע לפני האירוע.",
+     expect(total=38000)),
+
+    # --- Hard ---
+    ("hard", "catering, English, per guest + minimum",
+     "Olive Tree Catering will serve a buffet dinner at 195 NIS per person, "
+     "including VAT, with a guaranteed minimum of 160 guests. The final guest "
+     "count is due 10 days before the event.",
+     expect(per_guest=195, minimum=160)),
+    ("hard", "catering, Hebrew, per guest + minimum",
+     "קייטרינג 'טעמים' – ארוחה חלבית מלאה. המחיר: 145 ש\"ח למנה כולל מע\"מ, "
+     "בהתחייבות למינימום של 220 מנות. 30% מהסכום ישולמו בעת החתימה.",
+     expect(per_guest=145, minimum=220)),
+    ("hard", "total written in words",
+     "Sweet Layers will provide the wedding cake and a dessert table for the "
+     "evening. The total price is eighteen thousand five hundred shekels, "
+     "payable in two equal installments.",
+     expect(total=18500)),
+    ("hard", "several numbers, one total",
+     "Bloom Studio floral and design package for the reception: 12 centrepieces, "
+     "a flower arch and lighting. Setup takes 4 hours and starts at 15:00. The "
+     "package price is 26,000 NIS. Overtime after midnight is billed at 900 NIS "
+     "per hour.",
+     expect(total=26000)),
+
+    # --- Edge ---
+    ("edge", "no amount at all",
+     "Bridal makeup and hair by Noa Shani on the morning of the wedding, at the "
+     "bride's home, starting at 11:00. Includes one trial session in advance.",
+     expect()),
+    ("edge", "per guest, no minimum",
+     "Bar service by The Copper Still: cocktails and soft drinks at 65 NIS per "
+     "guest, billed on the final number of guests.",
+     expect(per_guest=65)),
+
+    # --- Misleading ---
+    ("misleading", "capacity and deposit are not minimum and total",
+     "אולם האירועים 'הדקל'. קיבולת האולם: 300 איש. מקדמה של 5,000 ש\"ח תשולם "
+     "בחתימה על החוזה. יתרת התשלום תיקבע לפי מספר האורחים הסופי שיימסר שבועיים "
+     "לפני האירוע.",
+     expect()),
+
+    # --- Failures that happened ---
+    ("past failure", "'Price to be agreed'",
+     "Blue Notes live band, a three-hour set for the ceremony and reception, "
+     "including sound equipment. Price to be agreed once the setlist is final.",
+     expect()),
+    ("past failure", "catering with no total (crashed the program)",
+     "Kosher meat catering by Beit HaShef: 210 NIS per portion including VAT, "
+     "minimum order of 180 portions.",
+     expect(per_guest=210, minimum=180)),
+]
+
+
+def same(expected: Optional[float], got: Optional[float]) -> bool:
+    if expected is None or got is None:
+        return expected is None and got is None
+    return abs(float(expected) - float(got)) < 0.01
+
+
+def show(values: dict) -> str:
+    def fmt(v):
+        if v is None:
+            return "None"
+        return f"{float(v):g}"
+    return " ".join(f"{SHORT[f]}={fmt(values[f])}" for f in FIELDS)
+
+
+def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
+    rows = []
+    for number, (category, name, text, expected) in enumerate(CASES, start=1):
+        try:
+            terms = extract_contract_terms(text)
+            got = {f: getattr(terms, f) for f in FIELDS}
+            wrong = [SHORT[f] for f in FIELDS if not same(expected[f], got[f])]
+            result = "PASS" if not wrong else "FAIL: " + ", ".join(wrong)
+            got_text = show(got)
+        except Exception as error:  # one broken case must not stop the run
+            result, got_text = "FAIL: error", f"{type(error).__name__}: {error}"[:60]
+        rows.append((str(number), category, name, show(expected), got_text, result))
+
+    headers = ("#", "category", "case", "expected", "got", "result")
+    widths = [max(len(r[i]) for r in rows + [headers]) for i in range(len(headers))]
+    line = lambda r: " | ".join(c.ljust(w) for c, w in zip(r, widths))
+    print(line(headers))
+    print("-+-".join("-" * w for w in widths))
+    for row in rows:
+        print(line(row))
+
+    passed = sum(r[5] == "PASS" for r in rows)
+    print()
+    print(f"Passed {passed} of {len(rows)} cases.")
+    return 0 if passed == len(rows) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
