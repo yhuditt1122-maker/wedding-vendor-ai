@@ -22,6 +22,9 @@ a value: if a term is not stated explicitly, return null for it.
 - next_due_date: the date of the next payment, as YYYY-MM-DD, only if the
   contract gives a calendar date.
 - cancellation_policy: the cancellation terms, in one short sentence.
+- price_per_guest: the stated price per guest or per portion.
+- minimum_guests: the stated minimum number of guests or portions.
+Copy numbers as written. Do not multiply, add or fill in any value.
 Amounts are plain numbers in the contract's currency, without symbols."""
 
 
@@ -33,6 +36,8 @@ class ExtractedTerms(BaseModel):
     paid_amount: Optional[float] = Field(None, description="Amount already paid")
     next_due_date: Optional[str] = Field(None, description="Next payment date, YYYY-MM-DD")
     cancellation_policy: Optional[str] = Field(None, description="Cancellation terms")
+    price_per_guest: Optional[float] = Field(None, description="Stated price per guest or portion")
+    minimum_guests: Optional[int] = Field(None, description="Stated minimum guests or portions")
 
 
 def extract_contract_terms(contract_text: str) -> ContractTerms:
