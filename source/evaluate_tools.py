@@ -41,7 +41,6 @@ matching in storage.find_vendor, which is ordinary code.
 """
 
 import json
-import logging
 import re
 import sys
 import tempfile
@@ -191,17 +190,6 @@ CASES = [
 ]
 
 
-class ToolLog(logging.Handler):
-    """Records every tool call assistant.py makes: (name, args, result JSON)."""
-
-    def __init__(self):
-        super().__init__()
-        self.calls: list[tuple[str, dict, str]] = []
-
-    def emit(self, record):
-        self.calls.append(record.args)
-
-
 NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 SHEKELS = re.compile(r"\d[\d,.]*\s*₪")
 
@@ -293,16 +281,16 @@ def judge(c: dict, calls: list, answer: str) -> tuple[list[str], list[str]]:
     return problems, warnings
 
 
-def run_once(path: Path, log: ToolLog) -> list[tuple[bool, list, str, list, list]]:
+def run_once(path: Path) -> list[tuple[bool, list, str, list, list]]:
     results = []
     for c in CASES:
-        log.calls.clear()
+        calls = []
         try:
-            answer = answer_question(c["question"], path)
-            problems, warnings = judge(c, log.calls, answer)
+            answer, calls = answer_question(c["question"], path)
+            problems, warnings = judge(c, calls, answer)
         except Exception as error:  # one broken case must not stop the run
             answer, problems, warnings = "", [f"error: {type(error).__name__}: {error}"[:100]], []
-        results.append((not problems, list(log.calls), answer, problems, warnings))
+        results.append((not problems, calls, answer, problems, warnings))
     return results
 
 
@@ -338,17 +326,13 @@ def check_vendor_lookup() -> bool:
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     runs = int(sys.argv[1]) if len(sys.argv) > 1 else 3
-    log = ToolLog()
-    logger = logging.getLogger("source.assistant")
-    logger.addHandler(log)
-    logger.setLevel(logging.INFO)
 
     all_runs = []
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "wedding.json"
         save_wedding(WEDDING, path)
         for run in range(1, runs + 1):
-            results = run_once(path, log)
+            results = run_once(path)
             all_runs.append(results)
             print(f"=== Run {run} of {runs}: passed {sum(r[0] for r in results)} of {len(CASES)}")
             for number, (c, (ok, calls, answer, problems, warnings)) in enumerate(zip(CASES, results), start=1):

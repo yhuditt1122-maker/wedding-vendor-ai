@@ -1,4 +1,7 @@
-﻿from source.budget_engine import budget_status, contract_commitment
+﻿import json
+
+from source.assistant import answer_question
+from source.budget_engine import budget_status, contract_commitment
 from source.contract_parser import ask_couple_for_total, extract_contract_terms
 from source.models import ContractTerms, VendorRecord
 from source.storage import WEDDING_FILE, load_wedding, set_total_budget, upsert_vendor
@@ -63,6 +66,28 @@ def run_scenario_1() -> None:
     if status.unknown_amount_vendors:
         print('Not counted (amount unknown): ' + ', '.join(status.unknown_amount_vendors))
         print('The figures above do not include these vendors.')
+
+    ask_questions()
+
+
+def ask_questions() -> None:
+    """Answer the couple's questions until they write יציאה."""
+    while True:
+        question = input('\nQuestion (יציאה to exit): ').strip()
+        if question == 'יציאה':
+            return
+        if not question:
+            continue
+        try:
+            answer = answer_question(question)
+        except RuntimeError as error:
+            print(f'No answer: {error}')
+            continue
+        # The tool line shows the mechanism in the demo; it is not part of
+        # the answer to the couple.
+        for call in answer.tool_calls:
+            print(f'[tool] {call.name}({json.dumps(call.args, ensure_ascii=False)})')
+        print(answer.text)
 
 
 if __name__ == '__main__':

@@ -12,6 +12,7 @@ import json
 import logging
 from functools import partial
 from pathlib import Path
+from typing import NamedTuple
 
 from dotenv import load_dotenv
 from openai import OpenAI
@@ -141,7 +142,24 @@ TOOLS = [
 ]
 
 
-def answer_question(question: str, path: Path = WEDDING_FILE) -> str:
+class ToolCall(NamedTuple):
+    """One tool the code ran for the model: its name, arguments and result JSON."""
+    name: str
+    args: dict
+    result: str
+
+
+class Answer(NamedTuple):
+    """The answer for the couple, and the tool calls it was built on.
+
+    tool_calls is for showing and checking the mechanism; it is not part
+    of what the couple reads.
+    """
+    text: str
+    tool_calls: list[ToolCall]
+
+
+def answer_question(question: str, path: Path = WEDDING_FILE) -> Answer:
     """The model's answer to one question, built on one tool call.
 
     path is the wedding file the tools read; tests point it elsewhere.
@@ -165,14 +183,13 @@ def answer_question(question: str, path: Path = WEDDING_FILE) -> str:
         parallel_tool_calls=False,
         reasoning_effort=REASONING_EFFORT,  # not "none": the model rejects it
     )
-    results = []
+    tool_calls = []
     for call in response.choices[0].message.tool_calls or []:
         args = json.loads(call.function.arguments or "{}")
         result = json.dumps(name2func[call.function.name](**args), ensure_ascii=False)
         log.info("tool %s args=%s result=%s", call.function.name, args, result)
-        results.append(f"Result of {call.function.name}"
-                       f"({json.dumps(args, ensure_ascii=False)}):\n{result}")
-    if not results:
+        tool_calls.append(ToolCall(call.function.name, args, result))
+    if not tool_calls:
         raise RuntimeError("The model called no tool.")
 
     # The result goes back as plain text, not as a tool message after the
@@ -185,7 +202,9 @@ def answer_question(question: str, path: Path = WEDDING_FILE) -> str:
         messages=[
             {"role": "system", "content": ANSWER_PROMPT},
             {"role": "user", "content": f"The couple's question: {question}\n\n"
-                                        + "\n\n".join(results)},
+                                        + "\n\n".join(
+                f"Result of {c.name}({json.dumps(c.args, ensure_ascii=False)}):\n{c.result}"
+                for c in tool_calls)},
         ],
         reasoning_effort=REASONING_EFFORT,  # not "none": the model rejects it
     )
@@ -193,4 +212,4 @@ def answer_question(question: str, path: Path = WEDDING_FILE) -> str:
     if not choice.message.content:
         # An empty answer returned without a word is worse than an error.
         raise RuntimeError(f"The model returned no text (finish reason: {choice.finish_reason}).")
-    return choice.message.content
+    return Answer(choice.message.content, tool_calls)
