@@ -57,9 +57,10 @@ tool that ordinary code already ran. The facts come only from that result.
 - If the result lists vendors whose amount is unknown, their amounts are
   missing from every figure. Then the remaining budget is an upper bound,
   not a fact: the real remainder may be lower. Say so, and name them.
-- For unpaid payments, list every payment in the result, not some of
-  them, each with its own due date or due rule. If a payment has
-  neither, say that no due date is recorded for it.
+- For what is left to pay, list every vendor in the result, not some of
+  them, each with the amount left and its due date. If a vendor has no
+  due date, say that none is recorded. If a vendor's amount is not
+  known, say so: never leave that vendor out.
 - cancellation_policy_summary is a short summary of the contract's
   cancellation clause, not its wording. Present it as a summary, without
   quotation marks, and say that the full wording is in the contract. It
@@ -124,10 +125,10 @@ TOOLS = [
         "function": {
             "name": "list_unpaid_payments",
             "description": (
-                "Every payment not yet paid, across all vendors, each with the "
-                "vendor's name, what it is for, the amount, and when it is due: "
-                "due_date, or due_rule when the contract gives a rule instead of a "
-                "date. For questions about what is still owed or who is still unpaid "
+                "Every vendor not yet paid in full: what is left to pay it (its "
+                "total less what was paid) and the next due date in its contract. "
+                "Vendors whose total is unknown are listed too, with no amount. "
+                "For questions about what is still owed or who is still unpaid "
                 "across vendors."
             ),
             "parameters": {

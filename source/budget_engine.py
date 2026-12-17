@@ -53,6 +53,14 @@ def paid_to_vendor(record: VendorRecord) -> float:
     return sum(p.amount for p in record.payments if p.paid)
 
 
+def vendor_left_to_pay(record: VendorRecord, guest_count: Optional[int] = None) -> Optional[float]:
+    """The vendor's total less what was paid to it, or None if the total is unknown."""
+    amount = contract_commitment(record.terms, guest_count)
+    if amount is None:
+        return None
+    return amount - paid_to_vendor(record)
+
+
 def budget_status(
     records: list[VendorRecord],
     total_budget: Optional[float] = None,
@@ -71,14 +79,13 @@ def budget_status(
     left = 0.0
     unknown: list[str] = []
     for record in records:
-        vendor_paid = paid_to_vendor(record)
-        paid += vendor_paid
+        paid += paid_to_vendor(record)
         amount = contract_commitment(record.terms, guest_count)
         if amount is None:
             unknown.append(record.terms.vendor_name or UNKNOWN_VENDOR)
         else:
             committed += amount
-            left += amount - vendor_paid
+            left += vendor_left_to_pay(record, guest_count)
     remaining = overrun = None
     if total_budget is not None:
         remaining = max(total_budget - committed, 0.0)

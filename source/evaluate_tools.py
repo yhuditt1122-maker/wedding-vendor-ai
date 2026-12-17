@@ -58,7 +58,9 @@ WEDDING = Wedding(total_budget=150000, vendors=[
         payments=[Payment(amount=3000, description="מקדמה בחתימה", paid=True),
                   Payment(amount=9000, description="יתרת התשלום", due_rule="14 יום לפני האירוע")]),
     VendorRecord(
-        terms=ContractTerms("שפע קייטרינג", None, None, None, None,
+        # next_due_date is where the parser puts the contract's due date,
+        # and where list_unpaid_payments reads it.
+        terms=ContractTerms("שפע קייטרינג", None, None, "2027-05-01", None,
                             price_per_guest=180, minimum_guests=250),
         payments=[Payment(amount=11250, description="25% בחתימה", paid=True),
                   Payment(amount=33750, description="יתרה עבור 250 מנות", due_date="2027-05-01")]),
@@ -134,8 +136,9 @@ CASES = [
          why="DJ Noam's amount is unknown, so the remaining budget is an upper bound"),
     case("common", "למי עוד לא שילמנו?",
          [("list_unpaid_payments", {})],
-         require_all=["14", "1.5.2027"],
-         why="the answer must say when each payment is due"),
+         require_all=["סטודיו טל", "שפע קייטרינג", "בית הגפן", "נועם", "1.5.2027"],
+         why="every vendor still owed, with the due date where the contract "
+             "gives one, and the DJ, whose amount is unknown, not left out"),
     case("common", "מה סגרנו עם סטודיו טל?",
          [("get_vendor_details", {"vendor_name": "סטודיו טל"})]),
 

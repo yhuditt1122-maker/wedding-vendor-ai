@@ -72,6 +72,31 @@ counted per vendor, so a payment to a vendor of unknown amount never
 lowers it. The model is given these figures and never compares or adds
 numbers itself.
 
+### What is left to pay
+
+`list_unpaid_payments` reports, for every vendor not yet paid in full,
+what is left to pay it and the contract's `next_due_date` when one is
+known. The amount is `budget_engine.vendor_left_to_pay`: the vendor's
+total less what was paid to it, the same figure `budget_status` adds up
+into left_to_pay. So "who haven't we paid" and "how much is left to
+pay" cannot contradict each other. A vendor whose total is unknown is
+listed with no amount, never left out.
+
+Before this, the tool listed unpaid Payment records. In the demo data
+built through main there were none: a contract's paid deposit becomes a
+paid Payment, and nothing records the rest. So the assistant said
+nobody was owed anything while the budget showed 62,750 ₪ left to pay.
+We did not fix that by saving the balance as an unpaid Payment. A
+balance is derived from two numbers; a Payment records what the
+contract says.
+
+The real fix is for the parser to extract the contract's payment
+schedule, since the deposit and the balance, with their due terms, are
+both written in the contract ("היתרה תשולם 14 יום לפני האירוע"). Today
+that due term is lost: `next_due_date` holds a calendar date only. That
+is module 3 work, and it means running the contract evaluation set
+again.
+
 ## Calling the model with tools
 
 source/assistant.py makes two calls. In the first, the model only

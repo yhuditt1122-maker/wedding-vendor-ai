@@ -16,7 +16,7 @@ from datetime import date
 from pathlib import Path
 from typing import Optional
 
-from source.budget_engine import budget_status
+from source.budget_engine import budget_status, vendor_left_to_pay
 from source.models import Payment
 from source.storage import WEDDING_FILE, AmbiguousVendorName, find_vendor, load_wedding
 
@@ -102,12 +102,24 @@ def get_vendor_details(vendor_name: str, path: Path = WEDDING_FILE) -> dict:
 
 
 def list_unpaid_payments(path: Path = WEDDING_FILE) -> list[dict]:
-    """Every payment not yet paid, each with its vendor's name."""
+    """What is left to pay each vendor, and when the contract says it is due.
+
+    left_to_pay is the vendor's total less what was paid to it, the same
+    figure budget_status adds up, so the two tools cannot disagree. It is
+    derived, not a payment the contract lists: the contracts' payment
+    schedules are not extracted yet (see design/modules.md, "What is left
+    to pay"). A vendor paid in full is left out. A vendor whose total is
+    unknown is listed with amount_known false, never left out.
+    """
     unpaid = []
     for record in load_wedding(path).vendors:
-        for payment in record.payments:
-            if not payment.paid:
-                item = _payment(payment)
-                del item["paid"]
-                unpaid.append({"vendor_name": record.terms.vendor_name, **item})
+        left = vendor_left_to_pay(record)
+        if left is not None and left <= 0:
+            continue
+        unpaid.append({
+            "vendor_name": record.terms.vendor_name,
+            "amount_known": left is not None,
+            "left_to_pay": shekels(left),
+            "next_due_date": israeli_date(record.terms.next_due_date),
+        })
     return unpaid

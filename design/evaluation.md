@@ -135,7 +135,7 @@ names, part of none, empty text, and no partial match when not asked).
 | # | Category | Question | Expected | Why |
 | --- | --- | --- | --- | --- |
 | 1 | Common | כמה נשאר לנו מהתקציב? | get_budget_status; says the remainder is an upper bound and names DJ Noam | One vendor has no amount, so the remainder is not a fact. |
-| 2 | Common | למי עוד לא שילמנו? | list_unpaid_payments; gives each due date or rule | The first answers left the dates out. |
+| 2 | Common | למי עוד לא שילמנו? | list_unpaid_payments; names every vendor still owed, DJ Noam included, and gives 1.5.2027 | The first answers left the dates out. Since the tool reports each vendor's balance, the case requires every vendor, so one whose amount is unknown cannot be dropped. |
 | 3 | Common | מה סגרנו עם סטודיו טל? | get_vendor_details("סטודיו טל") | The plain path. |
 | 4 | Hard | חרגנו מהתקציב? | get_budget_status | "Overrun" without the word budget status. |
 | 5 | Hard | מתי צריך לשלם לשפע קייטרינג? | get_vendor_details("שפע קייטרינג"); gives 1.5.2027 | A date question, not a details question. |
@@ -283,6 +283,22 @@ say it cannot answer at all, only listed the budget; the refusal
 warning was the only signal. Another refused on the wrong ground, that
 the question is not about the budget.
 
+After `list_unpaid_payments` was changed to report each vendor's
+balance (design/modules.md, "What is left to pay"), case 2's expectation
+changed with it. The tool now gives no due rule, so "14" is no longer
+required; every vendor still owed is, DJ Noam included, and so is
+1.5.2027. The fixture gained the catering contract's `next_due_date`,
+which is where the parser puts a due date and where the tool reads it.
+
+Fourth run of three, after this change: 10 of 10 cases passed every
+run, and no case moved. The vendor lookup test passed 7 of 7. Warnings:
+a single non-Hebrew letter in 1 of 30 answers (an Arabic letter inside
+"תاריך"); none of the other warnings fired. All three case 2 answers
+listed the four vendors with their balances, said the DJ's amount is
+unknown, and gave the one due date. Read in full, one case 7 answer
+said "מצאנו מספר ספקים התואמים" and asked which was meant, though the
+tool had found one vendor; it passes, because it names שפע קייטרינג.
+
 ## Words that change the meaning
 
 Three times today an answer passed every check and still said something
@@ -291,6 +307,10 @@ false, because a Hebrew word came out wrong:
 - "סעיף הביטוח" (insurance) for "סעיף הביטול" (cancellation).
 - "תקציב האבטחה" (security budget) in a sentence about the commitments.
 - "מצאנו כמה ספקים" (we found several vendors) when no vendor was found.
+
+Both came back later: "סעיף הביטוח" in the demo run of main, about
+סטודיו טל, and "מצאנו מספר ספקים" in case 7, when exactly one vendor
+was found.
 
 Smaller slips of the same kind recur: "מקקדמה", "ינים", "סימון קצר" for
 "סיכום". This model garbles Hebrew words in ways that change what the
