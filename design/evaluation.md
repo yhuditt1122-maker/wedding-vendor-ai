@@ -299,6 +299,29 @@ unknown, and gave the one due date. Read in full, one case 7 answer
 said "מצאנו מספר ספקים התואמים" and asked which was meant, though the
 tool had found one vendor; it passes, because it names שפע קייטרינג.
 
+Case 7, "מצאנו מספר ספקים" when one vendor was found. The tool's
+result then gave no reason for returning "שפע קייטרינג" when "שפע" was
+asked, and the answer rule said to ask which vendor "if the result says
+... several vendors match", which invites reading. Two changes: the
+result now has a `match` field (exact name, or the only vendor whose
+name contains it), and the rule applies only when the result has an
+`error` field. Case 7 alone, 10 runs after the change: "מספר ספקים" or
+"כמה ספקים" in 0 of 10, no answer asked which vendor, 10 of 10 passed;
+in the full set below, 0 of 3 more. Before the change it was 1 in 3
+runs. That is a rate, not proof: at 1 in 3, 0 in 13 is unlikely by
+chance alone, but the two changes were made together, so this does not
+say which one mattered.
+
+Fifth run of three, after this change: 10 of 10 cases passed every run,
+and no case moved. The vendor lookup test passed 7 of 7. Warnings: no
+single non-Hebrew letter in 30 answers; no refusal answer lacked the
+refusal words; 2 of 3 case 10 answers listed figures nobody asked for;
+no case 6 answer lacked a "?". Read in full, one case 6 answer, after
+"vendor not found", said "מצאתי כמה ספקים שמתאימים לחיפוש שלכם" and
+listed all four: the same wrong meaning, now where the vendor was not
+found at all. It passes, because it names every vendor and gives no
+number.
+
 ## Words that change the meaning
 
 Three times today an answer passed every check and still said something

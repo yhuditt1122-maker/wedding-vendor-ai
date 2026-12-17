@@ -70,6 +70,9 @@ def get_vendor_details(vendor_name: str, path: Path = WEDDING_FILE) -> dict:
     A part of a name finds the vendor if exactly one name contains it.
     If several do, returns an error with the candidates; if none does, an
     error with the names that exist. The model is never left to guess.
+
+    match says how the vendor was found, so a name that differs from the
+    one asked for comes with its reason.
     """
     wedding = load_wedding(path)
     try:
@@ -87,8 +90,10 @@ def get_vendor_details(vendor_name: str, path: Path = WEDDING_FILE) -> dict:
             "known_vendors": [v.terms.vendor_name for v in wedding.vendors],
         }
     terms = record.terms
+    exact = terms.vendor_name == vendor_name.strip()
     return {
         "vendor_name": terms.vendor_name,
+        "match": "exact name" if exact else "part of the name: the only vendor whose name contains it",
         "total_amount": shekels(terms.total_amount),
         "total_amount_source": terms.total_amount_source,
         "price_per_guest": shekels(terms.price_per_guest),

@@ -157,6 +157,13 @@ exactly one does, and reports the candidates when several do. Only
 lookups match partially; `upsert_vendor` matches exactly, so saving
 "שפע" can never overwrite "שפע קייטרינג".
 
+A found vendor's result says how it was found, in `match`: the exact
+name, or part of the name with this the only vendor that contains it. A
+tool that returns a different name from the one asked, without saying
+why, is not an honest output, however well the model copes with it. The
+answer rule for asking which vendor applies only when the result has an
+explicit `error` field; a result without one is the vendor found.
+
 The course says `reasoning_effort="none"`. The API rejects it:
 gemini-3.5-flash-lite answers every request that carries "none" with a
 400 error ("Request contains an invalid argument"), with tools or
