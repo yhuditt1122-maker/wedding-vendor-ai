@@ -10,7 +10,8 @@ On this computer the project's Python is the one that comes with Thonny:
 It already has the packages in `requirements.txt`. The `python` on the
 PATH is only the Microsoft Store stub, and `py` is not installed.
 
-Run from the project root:
+The simplest way: open `run.py` in Thonny and press F5. Or, from the
+project root:
 
     "C:\Users\user\AppData\Local\Programs\Thonny\python.exe" -m source.main
 

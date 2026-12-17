@@ -35,31 +35,34 @@ def run_scenario_1() -> None:
         set_total_budget(total_budget)
     else:
         print(f'Wedding budget: {total_budget} (saved)')
-    contract_text = input('Paste vendor contract details (or press Enter to exit): ').strip()
-    if not contract_text:
-        return
-    contract = extract_contract_terms(contract_text)
-    fill_missing_total(contract, contract_text, ask_in_terminal)
+    # Contracts not saved (no vendor name) still count in this run's summary.
+    unsaved = []
+    while True:
+        contract_text = input('Paste vendor contract details (or press Enter when done): ').strip()
+        if not contract_text:
+            break
+        contract = extract_contract_terms(contract_text)
+        fill_missing_total(contract, contract_text, ask_in_terminal)
 
-    amount = contract_commitment(contract)
-    if amount is None:
-        shown = 'UNKNOWN'
-    elif contract.total_amount is None:
-        shown = f'{amount} ({contract.price_per_guest} per guest x minimum {contract.minimum_guests})'
-    elif contract.total_amount_source == 'couple':
-        shown = f'{amount} (stated by the couple, NOT in the contract)'
-    else:
-        shown = f'{amount}'
-    print(f'Vendor: {contract.vendor_name} | Total contract: {shown}')
+        amount = contract_commitment(contract)
+        if amount is None:
+            shown = 'UNKNOWN'
+        elif contract.total_amount is None:
+            shown = f'{amount} ({contract.price_per_guest} per guest x minimum {contract.minimum_guests})'
+        elif contract.total_amount_source == 'couple':
+            shown = f'{amount} (stated by the couple, NOT in the contract)'
+        else:
+            shown = f'{amount}'
+        print(f'Vendor: {contract.vendor_name} | Total contract: {shown}')
 
-    try:
-        upsert_vendor(contract)
-        print(f'Saved to {WEDDING_FILE}')
-        records = load_wedding().vendors
-    except ValueError as error:
-        print(f'Not saved: {error}')
-        records = load_wedding().vendors + [VendorRecord(terms=contract)]
+        try:
+            upsert_vendor(contract)
+            print(f'Saved to {WEDDING_FILE}')
+        except ValueError as error:
+            print(f'Not saved: {error}')
+            unsaved.append(VendorRecord(terms=contract))
 
+    records = load_wedding().vendors + unsaved
     status = budget_status(records, total_budget)
     print(f'All vendors: committed {status.committed} | paid {status.paid} | left to pay {status.left_to_pay}')
     print(f'Budget {status.total_budget}: remaining {status.remaining_budget} | overrun {status.overrun}')
