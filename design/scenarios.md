@@ -7,9 +7,9 @@ key terms.
 
 | Contract text | vendor_type | total | deposit | cancellation_window_days |
 | --- | --- | --- | --- | --- |
-| "Photography package, 12,000 NIS, 3,000 NIS deposit on signing, balance 14 days before the event. Cancellation up to 60 days before: deposit retained." | photographer | 12000 | 3000 | 60 |
-| "Catering, 180 NIS per guest including VAT, minimum 250 guests. 25% on signing." | catering | (not stated) | 25% | (not stated) |
-| "Hall rental 20,000 NIS. Seats 200. Music stops at 23:30." | venue | 20000 | (not stated) | (not stated) |
+| "Studio Tal, photography package, 12,000 NIS, 3,000 NIS deposit on signing, balance 14 days before the event. Cancellation up to 60 days before: deposit retained." | photographer | 12000 | 3000 | 60 |
+| "Shefa Catering, 180 NIS per guest including VAT, minimum 250 guests. 25% on signing." | catering | (not stated) | 25% | (not stated) |
+| "Beit HaGefen hall rental 20,000 NIS. Seats 200. Music stops at 23:30." | venue | 20000 | (not stated) | (not stated) |
 
 ## 2. Ask the couple for a missing term
 

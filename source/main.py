@@ -1,6 +1,7 @@
 ﻿from source.budget_engine import calculate_remaining_balance, contract_commitment
 from source.contract_parser import ask_couple_for_total, extract_contract_terms
 from source.models import ContractTerms
+from source.storage import VENDORS_FILE, upsert_vendor
 
 
 def ask_in_terminal(question: str) -> str:
@@ -45,6 +46,11 @@ def run_scenario_1() -> None:
     if summary.unknown_amount_vendors:
         print('Not counted (amount unknown): ' + ', '.join(summary.unknown_amount_vendors))
         print('The figures above do not include these vendors.')
+    try:
+        upsert_vendor(contract)
+        print(f'Saved to {VENDORS_FILE}')
+    except ValueError as error:
+        print(f'Not saved: {error}')
 
 if __name__ == '__main__':
     run_scenario_1()
