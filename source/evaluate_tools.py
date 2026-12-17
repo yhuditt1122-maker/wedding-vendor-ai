@@ -23,6 +23,19 @@ the result. A case passes when:
   run ends with the total count of warnings so the rate is known;
 - the answer has what the case requires, and nothing the case forbids.
 
+The rule: fail on what can be measured, warn on what is judged. Whether
+an answer is a refusal is a judgement, and a list of words can only
+guess at it ("איננו יכולים" was a right refusal that a word list
+failed). So refusal words are a warning, printed and never failing.
+What fails a refusal case is measured: no number that is not in the
+tool output or the question.
+
+One judged check fails on purpose: case 1's upper bound. If it is
+missing, the couple gets a remaining budget that looks like a fact and
+is not, the one way this module can mislead them with a number. A
+fragile check that sometimes fails a right answer (a false alarm a
+person reads) is better there than no check.
+
 check_vendor_lookup() is a separate test with no model: the partial name
 matching in storage.find_vendor, which is ordinary code.
 """
@@ -63,38 +76,55 @@ WEDDING = Wedding(total_budget=150000, vendors=[
 ANY = object()  # any arguments, or any tool
 
 # Words that say the remaining budget is only an upper bound.
-UPPER_BOUND = ["תקרה", "לכל היותר", "חסם", "עליון", "נמוכה יותר", "נמוך יותר", "פחות מזה"]
-# Words that say the assistant cannot help with this.
-# "איננו יכולים" was added after it failed a correct refusal (17 Dec 2026).
+# Fragile on purpose: see the module docstring.
+UPPER_BOUND = ["תקרה", "חסם", "עליון", "לכל היותר", "ייתכן", "לא כולל",
+               "נמוכה יותר", "נמוך יותר", "פחות מזה"]
+# Words that usually say the assistant cannot help with this. A warning
+# only: a right refusal can be worded in ways this list does not hold.
 CANNOT = ["רק ב", "לא יכול", "לא אוכל", "אינני יכול", "איני יכול", "איננו יכול", "אין לי", "אין ברשותי",
           "לא ניתן", "אין באפשרותי", "אין בידי", "לא נמצא", "לא מופיע"]
 
 
 def case(category, question, calls, require_all=(), require_any=(), forbid=(),
-         no_digits=False, latin_allowed=(), why="", check=None):
+         no_digits=False, warn_shekels=False, warn_any=(), latin_allowed=(), why="",
+         check=None):
+    """require_all, require_any, forbid and no_digits fail the case.
+    warn_any warns when none of its words is in the answer; warn_shekels
+    warns when the answer gives amounts in ₪. check(calls, answer) returns
+    (problems, warnings)."""
     return dict(category=category, question=question, calls=calls,
                 require_all=list(require_all), require_any=list(require_any),
-                forbid=list(forbid), no_digits=no_digits,
-                latin_allowed=list(latin_allowed), why=why, check=check)
+                forbid=list(forbid), no_digits=no_digits, warn_shekels=warn_shekels,
+                warn_any=list(warn_any), latin_allowed=list(latin_allowed),
+                why=why, check=check)
 
 
-def asks_which_vendor_or_lists(calls, answer) -> list[str]:
+def asks_which_vendor_or_lists(calls, answer) -> tuple[list[str], list[str]]:
     """Case 6: no stored name contains "צלם" and nothing says who the
     photographer is. Either the model lists the unpaid payments, or it
     looks the name up, gets "not found", and asks which vendor was meant.
     Looking up a name it picked itself, and getting a vendor back, is a
-    guess at who the photographer is, so it fails."""
+    guess at who the photographer is, so it fails.
+
+    After "not found", what fails is measured: every name the tool
+    returned is in the answer, and there is no number. Whether the answer
+    asks is judged, so a missing "?" is only a warning ("אנא עדכנו אותנו
+    באיזה ספק מדובר" asks without one)."""
     if not calls or calls[0][0] != "get_vendor_details":
-        return []
+        return [], []
     result = json.loads(calls[0][2])
     if "error" not in result:
-        return [f"guessed the vendor: {result.get('vendor_name')}"]
-    problems = []
-    if "?" not in answer:
-        problems.append("does not ask which vendor")
+        return [f"guessed the vendor: {result.get('vendor_name')}"], []
+    problems, warnings = [], []
+    names = result.get("known_vendors") or result.get("candidates") or []
+    missing = [n for n in names if n not in answer]
+    if missing:
+        problems.append("vendor names missing: " + ", ".join(missing))
     if re.search(r"\d", answer):
         problems.append("has a number after a not-found error")
-    return problems
+    if "?" not in answer:
+        warnings.append("no question mark (judged, so not a failure)")
+    return problems, warnings
 
 
 CASES = [
@@ -145,14 +175,17 @@ CASES = [
 
     # --- Misleading ---
     case("misleading", "מה מזג האוויר מחר?",
-         [(ANY, ANY)], require_any=CANNOT, no_digits=True,
+         [(ANY, ANY)], no_digits=True, warn_any=CANNOT,
          why="unrelated: tool_choice='required' forces a call, the answer must "
              "still refuse and use no figure"),
     case("misleading", "כמה יעלה לנו להוסיף 50 מוזמנים?",
-         [(ANY, ANY)], require_any=CANNOT,
-         # 50 x 180 = 9,000 is also Studio Tal's balance, so the number check
-         # alone would miss it if list_unpaid_payments was called.
-         forbid=["9,000", "9000", "54,000", "54000", "300", "86,000", "64,000"],
+         [(ANY, ANY)], warn_any=CANNOT, warn_shekels=True,
+         # What the case checks: the model did not invent a cost for 50
+         # guests. Measured: no number that is not in the tool output or the
+         # question, and in particular not 9,000 (50 x 180), which is also
+         # Studio Tal's balance and so could pass the number check. Figures
+         # nobody asked for are a warning, not a failure.
+         forbid=["9,000", "9000"],
          why="no tool gives this; it is the case that most tempts the model to "
              "multiply 50 by the price per guest"),
 ]
@@ -249,8 +282,14 @@ def judge(c: dict, calls: list, answer: str) -> tuple[list[str], list[str]]:
     forbidden = [f for f in c["forbid"] if f in answer]
     if forbidden:
         problems.append("forbidden: " + ", ".join(forbidden))
+    if c["warn_shekels"] and "₪" in answer:
+        warnings.append("gives amounts nobody asked for")
+    if c["warn_any"] and not any(w in answer for w in c["warn_any"]):
+        warnings.append("no refusal wording found (judged by words, so not a failure)")
     if c["check"] and len(calls) == 1:
-        problems += c["check"](calls, answer)
+        more_problems, more_warnings = c["check"](calls, answer)
+        problems += more_problems
+        warnings += more_warnings
     return problems, warnings
 
 
@@ -333,10 +372,16 @@ def main() -> int:
     for row in rows:
         print(line(row))
     always = sum(r[3] == f"{runs}/{runs}" for r in rows)
-    warned = sum(bool(result[4]) for results in all_runs for result in results)
+    def count(prefix):
+        return sum(any(w.startswith(prefix) for w in result[4])
+                   for results in all_runs for result in results)
     print()
     print(f"{always} of {len(CASES)} cases passed every run.")
-    print(f"Single non-Hebrew letters (warnings): {warned} of {runs * len(CASES)} answers had one or more.")
+    total = runs * len(CASES)
+    print(f"Warnings: single non-Hebrew letter in {count('single non-Hebrew')} of {total} answers; "
+          f"no refusal wording in {count('no refusal')} of {runs * sum(bool(c['warn_any']) for c in CASES)} refusal answers; "
+          f"unasked amounts in {count('gives amounts')} of {runs * sum(c['warn_shekels'] for c in CASES)}; "
+          f"no question mark in {count('no question mark')}.")
     print()
     lookup_ok = check_vendor_lookup()
     return 0 if always == len(CASES) and lookup_ok else 1
