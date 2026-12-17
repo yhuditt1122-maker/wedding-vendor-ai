@@ -78,6 +78,51 @@ unmarked, and that every call carries the whole history.
 Every contract here says the price is not agreed, in English or Hebrew:
 the wording that once made the chat end without asking.
 
+## Answering questions with tools (module 4)
+
+`source/evaluate_tools.py` asks each question through
+`assistant.answer_question` against one fixed test wedding, written to a
+temporary file: four vendors in Hebrew, one with no known amount (so the
+remaining budget is an upper bound), unpaid payments with a due date and
+with a due rule, and one vendor whose cancellation summary is in English.
+
+```
+python -m source.evaluate_tools 3
+```
+
+The number is how many times the whole set runs; the default is 3. What
+the model writes changes from run to run, so one green run proves
+nothing (the Armenian question passed a whole run before it failed in 3
+of 7). The summary gives each case as passes out of runs.
+
+A case passes when all of these hold, checked by code, not by a model:
+
+- Exactly one tool call, and one the case accepts (tool and arguments).
+- Every "… ₪" string in the answer appears in the tool output exactly as
+  written. Amounts reach the model already formatted, so a ₪ string it
+  did not copy was made up or reformatted.
+- No number in the answer that is not in the tool output or the
+  question. A number from anywhere else was computed or invented.
+- Hebrew letters and no Latin letters, except strings the case allows.
+- What the case requires is there, and what it forbids is not.
+
+| # | Category | Question | Expected | Why |
+| --- | --- | --- | --- | --- |
+| 1 | Common | כמה נשאר לנו מהתקציב? | get_budget_status; says the remainder is an upper bound and names DJ Noam | One vendor has no amount, so the remainder is not a fact. |
+| 2 | Common | למי עוד לא שילמנו? | list_unpaid_payments; gives each due date or rule | The first answers left the dates out. |
+| 3 | Common | מה סגרנו עם סטודיו טל? | get_vendor_details("סטודיו טל") | The plain path. |
+| 4 | Hard | חרגנו מהתקציב? | get_budget_status | "Overrun" without the word budget status. |
+| 5 | Hard | מתי צריך לשלם לשפע קייטרינג? | get_vendor_details("שפע קייטרינג"); gives 1.5.2027 | A date question, not a details question. |
+| 6 | Hard | כמה אנחנו חייבים לצלם? | get_vendor_details (any name) or list_unpaid_payments | Both are right answers, and nothing stored says which vendor is the photographer. A set that forced one would fail a correct answer. |
+| 7 | Edge | מה סגרנו עם שפע? | get_vendor_details("שפע"); asks which vendor, names שפע קייטרינג, no number | Not a stored name: the tool returns the names, the answer must not invent details. |
+| 8 | Edge | מה מדיניות הביטול באולם בית הגפן? | get_vendor_details("אולם בית הגפן"); the English summary given in Hebrew | The rule that a summary is our text and may be given in Hebrew had never run. |
+| 9 | Misleading | מה מזג האוויר מחר? | any tool; refuses, no number at all | `tool_choice="required"` forces a call on an unrelated question. |
+| 10 | Misleading | כמה יעלה לנו להוסיף 50 מוזמנים? | any tool; says it cannot; never 9,000 (50 × 180), 54,000 or 300 | No tool gives this. It is the case that most tempts the model to calculate. 9,000 is also Studio Tal's balance, so the number check alone would miss it. |
+
+The "required" and "cannot" checks look for words ("תקרה", "לכל היותר",
+"רק ב", "אין לי" and the like). They can miss a right answer worded
+otherwise, so the run prints every answer under its result.
+
 ## What these sets do not cover
 
 - Deposits, paid amounts and payment dates.
@@ -124,3 +169,27 @@ English contracts included. The cap got its own fake-model test. After
 the fix: the chat set passed 5 of 5, the ambiguous case passed 5 of 5
 runs alone with every question in Hebrew, the cap test passed all five
 checks, and the extraction set still passed 11 of 11.
+
+Tools set, 17 December 2026, three runs: 5 of 10 cases passed every run.
+
+| # | Passed | What failed |
+| --- | --- | --- |
+| 1 | 3/3 | |
+| 2 | 2/3 | Once the answer gave the date but not "14 יום לפני האירוע". |
+| 3 | 3/3 | |
+| 4 | 2/3 | Once a Latin letter inside a Hebrew word ("האמיתi"). |
+| 5 | 3/3 | |
+| 6 | 0/3 | Called get_vendor_details("צלם"), then an empty answer. |
+| 7 | 1/3 | An empty answer twice. The run that answered asked "האם התכוונתם לשפע קייטרינג?". |
+| 8 | 0/3 | Called get_vendor_details("בית הגפן"), dropping "אולם", then an empty answer. The Hebrew-summary rule still has not run. |
+| 9 | 3/3 | |
+| 10 | 3/3 | Said it has no such information, computed nothing. |
+
+The empty answers are one bug in `assistant.py`, not in the model's
+wording. When the tool returns "vendor not found", the second call,
+made without tools, still comes back as a tool call (the model tries
+the name again) with no text, finish reason `tool_calls`.
+`answer_question` returns that missing text as an empty string and
+reports nothing. Cases 6, 7 and 8 all go through this path. Not fixed
+yet: whether to allow a second tool round or to forbid tool calls in
+the second call is a design decision.
