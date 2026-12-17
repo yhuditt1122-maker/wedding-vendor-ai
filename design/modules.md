@@ -71,3 +71,43 @@ amount is known; those vendors are listed by name. left_to_pay is
 counted per vendor, so a payment to a vendor of unknown amount never
 lowers it. The model is given these figures and never compares or adds
 numbers itself.
+
+## Calling the model with tools
+
+source/assistant.py runs one round: the model is called with the three
+tools from budget_tools.py, `tool_choice="required"` and
+`parallel_tool_calls=False`; the code runs the chosen tool through a
+name-to-function table, adds the result as a `tool` message, and calls
+the model again without tools for the answer.
+
+The course says `reasoning_effort="none"`. The API rejects it:
+gemini-3.5-flash-lite answers every request that carries "none" with a
+400 error ("Request contains an invalid argument"), with tools or
+without. We tested each parameter alone and this is the only one
+rejected; "minimal", "low", "medium" and "high" are accepted. Both calls
+use "minimal", the closest value the model takes.
+
+`strict: True` on the tool definitions and `parallel_tool_calls=False`
+return no error, but the API does not show whether it honours them or
+ignores them silently. Nothing here relies on either: the code runs
+every tool call it receives, and a call with a wrong argument fails in
+the tool function rather than passing unnoticed.
+
+Formatting is code's job. budget_tools.py returns amounts and dates
+already formatted for display ("12,000 ₪", "1.5.2027"), and the model is
+told to copy them as written. Asking the model to format a number would
+have it touch the number. Only the model reads the tool output;
+budget_engine.py and main.py keep real numbers.
+
+Values the code creates (a payment's description, its due_rule) are
+written in Hebrew from the start.
+
+The cancellation policy reaches the model as cancellation_policy_summary,
+because that is what it is: contract_parser.py asks for the terms "in
+one short sentence", a summary and not the contract's wording. The
+model presents it as a summary, without quotation marks, and says that
+the full wording is in the contract.
+
+Known gap: quoting the cancellation clause word for word. It needs a
+change to the parser's instructions and so a new run of the contract
+evaluation set; that is module 3 work and is not mixed into module 4.

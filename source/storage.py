@@ -75,7 +75,8 @@ def upsert_vendor(terms: ContractTerms, path: Path = WEDDING_FILE) -> VendorReco
             payments.append(
                 Payment(
                     amount=terms.paid_amount,
-                    description="Paid, as stated in the contract",
+                    # Values the code creates are in Hebrew from the start.
+                    description="תשלום ששולם, לפי החוזה",
                     paid=True,
                 )
             )

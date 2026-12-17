@@ -1,16 +1,56 @@
 """The functions the model may call. Ordinary code, no AI.
 
 Each returns plain data (dicts and lists that json.dumps accepts), never
-text for the couple. Every number comes from budget_engine.py; every
+sentences for the couple. Every number comes from budget_engine.py; every
 record comes from storage.py. Payments are read only from
 VendorRecord.payments (see design/modules.md, "Payments have one source").
+
+Only the model reads what these functions return, so amounts and dates
+come out already formatted for display ("12,000 ₪", "1.5.2027"). The
+model copies them as they are and never has to touch a number.
+budget_engine.py and main.py keep working with real numbers.
 """
 
 import dataclasses
+from datetime import date
 from pathlib import Path
+from typing import Optional
 
 from source.budget_engine import budget_status
+from source.models import Payment
 from source.storage import WEDDING_FILE, find_vendor, load_wedding
+
+BUDGET_AMOUNTS = ("committed", "paid", "left_to_pay", "total_budget", "remaining_budget", "overrun")
+
+
+def shekels(amount: Optional[float]) -> Optional[str]:
+    """12000.0 -> "12,000 ₪"; agorot are shown only when there are any."""
+    if amount is None:
+        return None
+    if amount == int(amount):
+        return f"{int(amount):,} ₪"
+    return f"{amount:,.2f} ₪"
+
+
+def israeli_date(iso: Optional[str]) -> Optional[str]:
+    """"2027-05-01" -> "1.5.2027". A value that is not a date is left as it is."""
+    if iso is None:
+        return None
+    try:
+        d = date.fromisoformat(iso)
+    except ValueError:
+        return iso
+    return f"{d.day}.{d.month}.{d.year}"
+
+
+def _payment(payment: Payment) -> dict:
+    return {
+        "description": payment.description,
+        "amount": shekels(payment.amount),
+        "due_date": israeli_date(payment.due_date),
+        "due_rule": payment.due_rule,
+        "paid": payment.paid,
+    }
 
 
 def get_budget_status(path: Path = WEDDING_FILE) -> dict:
@@ -18,7 +58,10 @@ def get_budget_status(path: Path = WEDDING_FILE) -> dict:
     what remains of it and any overrun, and the vendors whose amount is
     unknown (they are not in committed, left_to_pay or the budget figures)."""
     wedding = load_wedding(path)
-    return dataclasses.asdict(budget_status(wedding.vendors, wedding.total_budget))
+    status = dataclasses.asdict(budget_status(wedding.vendors, wedding.total_budget))
+    for key in BUDGET_AMOUNTS:
+        status[key] = shekels(status[key])
+    return status
 
 
 def get_vendor_details(vendor_name: str, path: Path = WEDDING_FILE) -> dict:
@@ -35,7 +78,19 @@ def get_vendor_details(vendor_name: str, path: Path = WEDDING_FILE) -> dict:
             "vendor_name": vendor_name,
             "known_vendors": [v.terms.vendor_name for v in wedding.vendors],
         }
-    return record.model_dump(mode="json")
+    terms = record.terms
+    return {
+        "vendor_name": terms.vendor_name,
+        "total_amount": shekels(terms.total_amount),
+        "total_amount_source": terms.total_amount_source,
+        "price_per_guest": shekels(terms.price_per_guest),
+        "minimum_guests": terms.minimum_guests,
+        "capacity": terms.capacity,
+        "next_due_date": israeli_date(terms.next_due_date),
+        # The parser summarises the clause in one sentence; it is not a quote.
+        "cancellation_policy_summary": terms.cancellation_policy,
+        "payments": [_payment(p) for p in record.payments],
+    }
 
 
 def list_unpaid_payments(path: Path = WEDDING_FILE) -> list[dict]:
@@ -44,11 +99,7 @@ def list_unpaid_payments(path: Path = WEDDING_FILE) -> list[dict]:
     for record in load_wedding(path).vendors:
         for payment in record.payments:
             if not payment.paid:
-                unpaid.append({
-                    "vendor_name": record.terms.vendor_name,
-                    "description": payment.description,
-                    "amount": payment.amount,
-                    "due_date": payment.due_date,
-                    "due_rule": payment.due_rule,
-                })
+                item = _payment(payment)
+                del item["paid"]
+                unpaid.append({"vendor_name": record.terms.vendor_name, **item})
     return unpaid
