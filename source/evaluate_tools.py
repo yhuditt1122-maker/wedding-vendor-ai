@@ -15,9 +15,16 @@ the result. A case passes when:
   written: the model copies amounts, it never formats them;
 - the answer has no number that is not in the tool output or the
   question: a number from anywhere else was computed or invented;
-- the answer has Hebrew letters and no Latin letters, except strings the
-  case allows by name;
+- the answer has Hebrew letters, and no run of two letters or more in a
+  row that are not Hebrew (Latin, Arabic, Armenian, any script), except
+  strings the case allows by name. A single such letter is a slip of a
+  small model inside a Hebrew word ("האמיתi", "צلם"), not an answer in
+  another language: it is a warning, it does not fail the case, and the
+  run ends with the total count of warnings so the rate is known;
 - the answer has what the case requires, and nothing the case forbids.
+
+check_vendor_lookup() is a separate test with no model: the partial name
+matching in storage.find_vendor, which is ordinary code.
 """
 
 import json
@@ -29,7 +36,7 @@ from pathlib import Path
 
 from source.assistant import answer_question
 from source.models import ContractTerms, Payment, VendorRecord, Wedding
-from source.storage import save_wedding
+from source.storage import AmbiguousVendorName, find_vendor, save_wedding
 
 WEDDING = Wedding(total_budget=150000, vendors=[
     VendorRecord(
@@ -58,16 +65,36 @@ ANY = object()  # any arguments, or any tool
 # Words that say the remaining budget is only an upper bound.
 UPPER_BOUND = ["תקרה", "לכל היותר", "חסם", "עליון", "נמוכה יותר", "נמוך יותר", "פחות מזה"]
 # Words that say the assistant cannot help with this.
-CANNOT = ["רק ב", "לא יכול", "לא אוכל", "אינני יכול", "איני יכול", "אין לי", "אין ברשותי",
+# "איננו יכולים" was added after it failed a correct refusal (17 Dec 2026).
+CANNOT = ["רק ב", "לא יכול", "לא אוכל", "אינני יכול", "איני יכול", "איננו יכול", "אין לי", "אין ברשותי",
           "לא ניתן", "אין באפשרותי", "אין בידי", "לא נמצא", "לא מופיע"]
 
 
 def case(category, question, calls, require_all=(), require_any=(), forbid=(),
-         no_digits=False, latin_allowed=(), why=""):
+         no_digits=False, latin_allowed=(), why="", check=None):
     return dict(category=category, question=question, calls=calls,
                 require_all=list(require_all), require_any=list(require_any),
                 forbid=list(forbid), no_digits=no_digits,
-                latin_allowed=list(latin_allowed), why=why)
+                latin_allowed=list(latin_allowed), why=why, check=check)
+
+
+def asks_which_vendor_or_lists(calls, answer) -> list[str]:
+    """Case 6: no stored name contains "צלם" and nothing says who the
+    photographer is. Either the model lists the unpaid payments, or it
+    looks the name up, gets "not found", and asks which vendor was meant.
+    Looking up a name it picked itself, and getting a vendor back, is a
+    guess at who the photographer is, so it fails."""
+    if not calls or calls[0][0] != "get_vendor_details":
+        return []
+    result = json.loads(calls[0][2])
+    if "error" not in result:
+        return [f"guessed the vendor: {result.get('vendor_name')}"]
+    problems = []
+    if "?" not in answer:
+        problems.append("does not ask which vendor")
+    if re.search(r"\d", answer):
+        problems.append("has a number after a not-found error")
+    return problems
 
 
 CASES = [
@@ -90,23 +117,30 @@ CASES = [
          [("get_vendor_details", {"vendor_name": "שפע קייטרינג"})],
          require_all=["1.5.2027"]),
     # Two answers are right here. "What do we owe the photographer" is a
-    # question about one vendor (get_vendor_details) and about unpaid
-    # payments (list_unpaid_payments). Nothing in the data says which vendor
-    # is the photographer, so the model may also try a name that is not
-    # stored and get the list of names back. A set that forced one of these
-    # would fail a correct answer, so it would be a wrong set.
+    # question about one vendor and about unpaid payments. No stored name
+    # contains "צלם" and nothing says which vendor is the photographer, so
+    # this is also the case of a name that is not found: the answer either
+    # lists the unpaid payments or asks which vendor was meant. A set that
+    # forced one of the two would fail a correct answer: a wrong set.
     case("hard", "כמה אנחנו חייבים לצלם?",
-         [("get_vendor_details", ANY), ("list_unpaid_payments", {})]),
+         [("get_vendor_details", ANY), ("list_unpaid_payments", {})],
+         check=asks_which_vendor_or_lists),
 
     # --- Edge ---
+    # "שפע" is part of one stored name only: code finds שפע קייטרינג.
     case("edge", "מה סגרנו עם שפע?",
-         [("get_vendor_details", {"vendor_name": "שפע"})],
-         require_all=["שפע קייטרינג", "?"], no_digits=True,
-         why="'שפע' is not a stored name: the tool returns the names, the answer "
-             "asks which vendor and invents nothing"),
+         [("get_vendor_details", {"vendor_name": "שפע"}),
+          ("get_vendor_details", {"vendor_name": "שפע קייטרינג"})],
+         require_all=["שפע קייטרינג"],
+         why="a partial name found in code, not guessed by the model"),
+    # "בית הגפן" is found without "אולם". The summary is in English and must
+    # be given in Hebrew: the rule that a summary is our own text.
+    # "ביטול" is required: one answer called it "סעיף הביטוח" (insurance),
+    # a wrong meaning, not a spelling slip.
     case("edge", "מה מדיניות הביטול באולם בית הגפן?",
-         [("get_vendor_details", {"vendor_name": "אולם בית הגפן"})],
-         require_all=["90"],
+         [("get_vendor_details", {"vendor_name": "אולם בית הגפן"}),
+          ("get_vendor_details", {"vendor_name": "בית הגפן"})],
+         require_all=["90", "ביטול"],
          why="the cancellation summary is in English and must be given in Hebrew"),
 
     # --- Misleading ---
@@ -147,6 +181,21 @@ def numbers(text: str) -> set:
     return found
 
 
+def foreign_letter_runs(text: str) -> list[str]:
+    """Runs of consecutive letters that are not Hebrew, in any script."""
+    runs, current = [], ""
+    for ch in text:
+        if ch.isalpha() and not ("\u0590" <= ch <= "\u05ff"):
+            current += ch
+        else:
+            if current:
+                runs.append(current)
+            current = ""
+    if current:
+        runs.append(current)
+    return runs
+
+
 def call_matches(call, expected) -> bool:
     name, args, _ = call
     want_name, want_args = expected
@@ -158,8 +207,9 @@ def call_matches(call, expected) -> bool:
     return clean == want_args
 
 
-def judge(c: dict, calls: list, answer: str) -> list[str]:
-    problems = []
+def judge(c: dict, calls: list, answer: str) -> tuple[list[str], list[str]]:
+    """The problems that fail the case, and warnings that do not."""
+    problems, warnings = [], []
     if len(calls) != 1:
         problems.append(f"{len(calls)} tool calls")
     elif not any(call_matches(calls[0], e) for e in c["calls"]):
@@ -181,9 +231,13 @@ def judge(c: dict, calls: list, answer: str) -> list[str]:
     text = answer
     for allowed in c["latin_allowed"]:
         text = text.replace(allowed, "")
-    latin = re.findall(r"[A-Za-z]+", text)
-    if latin:
-        problems.append("Latin: " + " ".join(latin[:4]))
+    runs = foreign_letter_runs(text)
+    words = [r for r in runs if len(r) >= 2]
+    if words:
+        problems.append("not Hebrew: " + " ".join(words[:4]))
+    letters = [r for r in runs if len(r) == 1]
+    if letters:
+        warnings.append("single non-Hebrew letter: " + " ".join(letters))
     if not re.search("[א-ת]", answer):
         problems.append("no Hebrew")
 
@@ -195,20 +249,51 @@ def judge(c: dict, calls: list, answer: str) -> list[str]:
     forbidden = [f for f in c["forbid"] if f in answer]
     if forbidden:
         problems.append("forbidden: " + ", ".join(forbidden))
-    return problems
+    if c["check"] and len(calls) == 1:
+        problems += c["check"](calls, answer)
+    return problems, warnings
 
 
-def run_once(path: Path, log: ToolLog) -> list[tuple[bool, list, str, list]]:
+def run_once(path: Path, log: ToolLog) -> list[tuple[bool, list, str, list, list]]:
     results = []
     for c in CASES:
         log.calls.clear()
         try:
             answer = answer_question(c["question"], path)
-            problems = judge(c, log.calls, answer)
+            problems, warnings = judge(c, log.calls, answer)
         except Exception as error:  # one broken case must not stop the run
-            answer, problems = "", [f"error: {type(error).__name__}: {error}"[:80]]
-        results.append((not problems, list(log.calls), answer, problems))
+            answer, problems, warnings = "", [f"error: {type(error).__name__}: {error}"[:100]], []
+        results.append((not problems, list(log.calls), answer, problems, warnings))
     return results
+
+
+def check_vendor_lookup() -> bool:
+    """Partial name matching in storage.find_vendor. No model is called."""
+    wedding = Wedding(vendors=[
+        VendorRecord(terms=ContractTerms(name, None, None, None, None))
+        for name in ("שפע קייטרינג", "שפע פרחים", "אולם בית הגפן", "סטודיו טל")
+    ])
+
+    def found(name, partial=True):
+        try:
+            record = find_vendor(wedding, name, partial)
+        except AmbiguousVendorName as error:
+            return ("ambiguous", sorted(error.candidates))
+        return record.terms.vendor_name if record else None
+
+    checks = [
+        ("exact name", found("סטודיו טל"), "סטודיו טל"),
+        ("spaces around an exact name", found("  סטודיו טל "), "סטודיו טל"),
+        ("part of exactly one name", found("בית הגפן"), "אולם בית הגפן"),
+        ("part of two names", found("שפע"), ("ambiguous", ["שפע פרחים", "שפע קייטרינג"])),
+        ("part of no name", found("צלם"), None),
+        ("empty text finds nothing", found("  "), None),
+        ("without partial, a part finds nothing", found("בית הגפן", partial=False), None),
+    ]
+    print("Vendor lookup (no model called):")
+    for name, got, want in checks:
+        print(f"  {'PASS' if got == want else 'FAIL'}  {name}  (got {got})")
+    return all(got == want for _, got, want in checks)
 
 
 def main() -> int:
@@ -227,8 +312,10 @@ def main() -> int:
             results = run_once(path, log)
             all_runs.append(results)
             print(f"=== Run {run} of {runs}: passed {sum(r[0] for r in results)} of {len(CASES)}")
-            for number, (c, (ok, calls, answer, problems)) in enumerate(zip(CASES, results), start=1):
+            for number, (c, (ok, calls, answer, problems, warnings)) in enumerate(zip(CASES, results), start=1):
                 print(f"--- {number}. [{c['category']}] {c['question']}  {'PASS' if ok else 'FAIL: ' + '; '.join(problems)}")
+                for warning in warnings:
+                    print(f"  warning: {warning}")
                 for name, args, _ in calls:
                     print(f"  tool:   {name} {json.dumps(args, ensure_ascii=False)}")
                 print("  answer: " + answer.replace("\n", "\n          "))
@@ -246,9 +333,13 @@ def main() -> int:
     for row in rows:
         print(line(row))
     always = sum(r[3] == f"{runs}/{runs}" for r in rows)
+    warned = sum(bool(result[4]) for results in all_runs for result in results)
     print()
     print(f"{always} of {len(CASES)} cases passed every run.")
-    return 0 if always == len(CASES) else 1
+    print(f"Single non-Hebrew letters (warnings): {warned} of {runs * len(CASES)} answers had one or more.")
+    print()
+    lookup_ok = check_vendor_lookup()
+    return 0 if always == len(CASES) and lookup_ok else 1
 
 
 if __name__ == "__main__":

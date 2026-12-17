@@ -1,8 +1,11 @@
 """Answer the couple's questions about their vendors and budget with tools.
 
-The model chooses a tool; ordinary code runs it on the stored wedding and
-hands back the result; the model then words the answer. Every number comes
-from a tool. The model never computes one.
+Two calls. In the first, the model only chooses a tool. Ordinary code runs
+it on the stored wedding. In the second, the model gets the question and
+the tool's result as plain text, with no tools and no tool-call messages,
+and words the answer. It has nothing left to decide, so it cannot look up
+a vendor it picked itself. Every number comes from a tool; the model never
+computes one. See design/modules.md, "Calling the model with tools".
 """
 
 import json
@@ -25,31 +28,48 @@ REASONING_EFFORT = "minimal"
 load_dotenv()
 log = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = """You answer a couple's questions about their wedding
-vendors and budget. The facts come only from the tools.
+# First call: choose the tool. Nothing here is about the answer's wording;
+# the model never writes the answer in this call.
+CHOOSE_PROMPT = """You choose the one tool that answers a couple's
+question about their wedding vendors, payments and budget. Call it with
+the vendor name as the couple wrote it. If the question is about none of
+these, call get_budget_status: a tool must be called, and the answer will
+say the question is out of scope."""
+
+# Second call: write the answer. Every rule about the answer lives here,
+# because this is the only prompt the model sees when it writes it.
+ANSWER_PROMPT = """You answer a couple's question about their wedding
+vendors and budget. You are given the question and the result of one
+tool that ordinary code already ran. The facts come only from that result.
 - Answer in Hebrew, always. The couple is Israeli. Vendor names stay as
-  written.
-- cancellation_policy_summary is a short summary of the contract's
-  cancellation clause, not its wording. Present it as a summary, without
-  quotation marks, and add one sentence saying that it is a summary and
-  that the full wording is in the contract. The summary is our own text,
-  not the contract's, so if it is in English give it in Hebrew.
-- Amounts and dates in tool results are already formatted ("12,000 ₪",
+  written. Use Hebrew letters only, apart from vendor names written in
+  another script.
+- Never show the couple a field name from the result, such as
+  remaining_budget or unknown_amount_vendors. Say what it means in plain
+  Hebrew words.
+- Amounts and dates in the result are already formatted ("12,000 ₪",
   "1.5.2027"). Copy them exactly as written; never reformat them.
 - Never compute a number. Do not add, subtract, multiply, divide, round,
   or work out a percentage or a difference. Every number in your answer
-  must appear exactly in a tool result. If the question needs a number
-  no tool gave, say that you do not have it.
-- Never show the couple a field name from a tool result, such as
-  remaining_budget or unknown_amount_vendors. Say what it means in
-  plain Hebrew words.
-- If get_budget_status lists vendors whose amount is unknown, their
-  amounts are not in the figures. Then the remaining budget is an upper
-  bound, not a fact: the real remainder may be lower. Say so in the
-  answer and name those vendors.
+  must appear exactly in the result. If the question needs a number the
+  result does not give, say that you do not have it.
+- If the result lists vendors whose amount is unknown, their amounts are
+  missing from every figure. Then the remaining budget is an upper bound,
+  not a fact: the real remainder may be lower. Say so, and name them.
+- For unpaid payments, list every payment in the result, not some of
+  them, each with its own due date or due rule. If a payment has
+  neither, say that no due date is recorded for it.
+- cancellation_policy_summary is a short summary of the contract's
+  cancellation clause, not its wording. Present it as a summary, without
+  quotation marks, and say that the full wording is in the contract. It
+  is our own text, not the contract's, so give it in Hebrew even if it
+  is in English.
+- If the result says the vendor was not found, or that several vendors
+  match, never pick one: ask the couple which vendor they meant, and name
+  the vendors the result lists.
 - If the question is not about the couple's vendors, payments or budget,
-  say in one sentence that you can only help with those, and do not use
-  any figures from the tool result.
+  say in one sentence that you can only help with those, and use nothing
+  from the result.
 - Be short: a few sentences."""
 
 TOOLS = [
@@ -61,10 +81,9 @@ TOOLS = [
                 "The wedding's figures over all stored vendors: committed (what the "
                 "contracts commit to), paid, left_to_pay, total_budget, "
                 "remaining_budget and overrun. remaining_budget and overrun are null "
-                "when no budget is stored. If unknown_amount_vendors is not empty, "
-                "those vendors' amounts are missing from every figure, so "
-                "remaining_budget is an upper bound and not a fact: the answer to "
-                "the couple must say so and name those vendors."
+                "when no budget is stored. unknown_amount_vendors lists vendors whose "
+                "amount is not known and so is in none of the figures. For questions "
+                "about the budget as a whole, or about an overrun."
             ),
             "parameters": {
                 "type": "object",
@@ -81,11 +100,9 @@ TOOLS = [
             "name": "get_vendor_details",
             "description": (
                 "One vendor's contract terms and its payments (amount, description, "
-                "due date or due rule, and whether paid). "
-                "cancellation_policy_summary is a short summary of the cancellation "
-                "clause, not its wording: present it as a summary and say the full "
-                "wording is in the contract. If no vendor has that name, "
-                "returns an error with the names that do exist."
+                "due date or due rule, and whether paid). A part of a name finds the "
+                "vendor when only one name contains it. If no vendor or several match, "
+                "returns an error with the names. For questions about one vendor."
             ),
             "parameters": {
                 "type": "object",
@@ -109,9 +126,8 @@ TOOLS = [
                 "Every payment not yet paid, across all vendors, each with the "
                 "vendor's name, what it is for, the amount, and when it is due: "
                 "due_date, or due_rule when the contract gives a rule instead of a "
-                "date. The answer must say when each payment is due; if neither is "
-                "given, say that no due date is recorded. An empty list means no "
-                "unpaid payment is recorded."
+                "date. For questions about what is still owed or who is still unpaid "
+                "across vendors."
             ),
             "parameters": {
                 "type": "object",
@@ -126,9 +142,10 @@ TOOLS = [
 
 
 def answer_question(question: str, path: Path = WEDDING_FILE) -> str:
-    """The model's answer to one question, built on one round of tool calls.
+    """The model's answer to one question, built on one tool call.
 
     path is the wedding file the tools read; tests point it elsewhere.
+    Raises RuntimeError if the model returns no text.
     """
     name2func = {
         "get_budget_status": partial(get_budget_status, path=path),
@@ -136,35 +153,44 @@ def answer_question(question: str, path: Path = WEDDING_FILE) -> str:
         "list_unpaid_payments": partial(list_unpaid_payments, path=path),
     }
     client = OpenAI()
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": question},
-    ]
 
     response = client.chat.completions.create(
         model=MODEL,
-        messages=messages,
+        messages=[
+            {"role": "system", "content": CHOOSE_PROMPT},
+            {"role": "user", "content": question},
+        ],
         tools=TOOLS,
         tool_choice="required",
         parallel_tool_calls=False,
         reasoning_effort=REASONING_EFFORT,  # not "none": the model rejects it
     )
-    message = response.choices[0].message
-    messages.append(message)
-    for call in message.tool_calls or []:
+    results = []
+    for call in response.choices[0].message.tool_calls or []:
         args = json.loads(call.function.arguments or "{}")
-        result = name2func[call.function.name](**args)
-        log.info("tool %s args=%s result=%s", call.function.name, args,
-                 json.dumps(result, ensure_ascii=False))
-        messages.append({
-            "role": "tool",
-            "tool_call_id": call.id,
-            "content": json.dumps(result, ensure_ascii=False),
-        })
+        result = json.dumps(name2func[call.function.name](**args), ensure_ascii=False)
+        log.info("tool %s args=%s result=%s", call.function.name, args, result)
+        results.append(f"Result of {call.function.name}"
+                       f"({json.dumps(args, ensure_ascii=False)}):\n{result}")
+    if not results:
+        raise RuntimeError("The model called no tool.")
 
+    # The result goes back as plain text, not as a tool message after the
+    # model's tool call. The course adds both, but that structure invites the
+    # model to decide what to do next, and Gemini then calls another tool
+    # with a vendor it picked itself, ignoring tool_choice="none". With no
+    # tools and no tool calls in the conversation, it can only answer.
     final = client.chat.completions.create(
         model=MODEL,
-        messages=messages,
+        messages=[
+            {"role": "system", "content": ANSWER_PROMPT},
+            {"role": "user", "content": f"The couple's question: {question}\n\n"
+                                        + "\n\n".join(results)},
+        ],
         reasoning_effort=REASONING_EFFORT,  # not "none": the model rejects it
     )
-    return final.choices[0].message.content or ""
+    choice = final.choices[0]
+    if not choice.message.content:
+        # An empty answer returned without a word is worse than an error.
+        raise RuntimeError(f"The model returned no text (finish reason: {choice.finish_reason}).")
+    return choice.message.content

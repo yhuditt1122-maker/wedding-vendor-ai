@@ -18,7 +18,7 @@ from typing import Optional
 
 from source.budget_engine import budget_status
 from source.models import Payment
-from source.storage import WEDDING_FILE, find_vendor, load_wedding
+from source.storage import WEDDING_FILE, AmbiguousVendorName, find_vendor, load_wedding
 
 BUDGET_AMOUNTS = ("committed", "paid", "left_to_pay", "total_budget", "remaining_budget", "overrun")
 
@@ -67,11 +67,19 @@ def get_budget_status(path: Path = WEDDING_FILE) -> dict:
 def get_vendor_details(vendor_name: str, path: Path = WEDDING_FILE) -> dict:
     """One vendor's contract terms and payments.
 
-    If no vendor has that name, returns an error with the names that do
-    exist, so the caller can correct a misspelling instead of guessing.
+    A part of a name finds the vendor if exactly one name contains it.
+    If several do, returns an error with the candidates; if none does, an
+    error with the names that exist. The model is never left to guess.
     """
     wedding = load_wedding(path)
-    record = find_vendor(wedding, vendor_name)
+    try:
+        record = find_vendor(wedding, vendor_name, partial=True)
+    except AmbiguousVendorName as error:
+        return {
+            "error": "several vendors match",
+            "vendor_name": vendor_name,
+            "candidates": error.candidates,
+        }
     if record is None:
         return {
             "error": "vendor not found",

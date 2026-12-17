@@ -74,11 +74,63 @@ numbers itself.
 
 ## Calling the model with tools
 
-source/assistant.py runs one round: the model is called with the three
-tools from budget_tools.py, `tool_choice="required"` and
-`parallel_tool_calls=False`; the code runs the chosen tool through a
-name-to-function table, adds the result as a `tool` message, and calls
-the model again without tools for the answer.
+source/assistant.py makes two calls. In the first, the model only
+chooses: it gets the three tools from budget_tools.py with
+`tool_choice="required"` and `parallel_tool_calls=False`, and the code
+runs the chosen tool through a name-to-function table. In the second,
+the model gets the question and the tool's result as plain text, with no
+tools, and writes the answer.
+
+### Deviation from the course: the result goes back as text
+
+The course says to add the model's `message` and then a message with
+role `tool`, `tool_call_id` and the result. We built exactly that, and
+it failed on a vendor name that is not stored:
+
+- For "כמה אנחנו חייבים לצלם?" the model called
+  `get_vendor_details("צלם")`, and the tool returned "vendor not found"
+  with the stored names.
+- In the second call, made without tools, the model did not answer. It
+  returned another tool call, `get_vendor_details("סטודיו טל")`: a
+  vendor it picked itself. That is a guess at who the photographer is,
+  the same kind of invention as a made-up number. The code returned the
+  missing text as an empty answer.
+- `tool_choice="none"` did not stop it: gemini-3.5-flash-lite ignores
+  it, with the tools sent and without them; the finish reason stayed
+  `tool_calls`.
+- Gemini's own setting (`tool_config.function_calling_config.mode =
+  NONE`, sent through `extra_body`) is refused by the OpenAI-compatible
+  endpoint with a 400 error: `Unknown name "tool_config"`.
+
+So the second call gets the result as text in an ordinary user message,
+with no tool-call messages and no tools. The tool-call structure exists
+so the model can decide what to do next, and here it must decide
+nothing; keeping the structure would keep the invitation. With the
+result as text, three runs of the same question all came back as text,
+with no tool call and no vendor looked up. One of them still offered a
+guess in words ("if you meant סטודיו טל"); the answer instructions now
+say to ask which vendor was meant and never pick one. A second round of tool
+calls would be an agent loop, which is module 6.
+
+`answer_question` never returns an empty string: if the model returns no
+text it raises an error with the finish reason.
+
+### Where each instruction lives
+
+A tool's description says when to call it, which is all the first call
+needs. Every rule about the answer (Hebrew, all unpaid payments with
+their due dates, the upper bound when an amount is unknown, no internal
+field names, the cancellation summary, asking which vendor when a name
+is not found) is in the second call's instructions, the only ones the
+model sees while it writes the answer. A rule about wording that sat in
+a tool's description did not reach the model there: the unpaid-payments
+answer left out the due dates in 2 of 3 runs.
+
+A vendor name is matched in code, not by the model: `find_vendor` with
+`partial=True` finds a vendor whose name contains the given text when
+exactly one does, and reports the candidates when several do. Only
+lookups match partially; `upsert_vendor` matches exactly, so saving
+"שפע" can never overwrite "שפע קייטרינג".
 
 The course says `reasoning_effort="none"`. The API rejects it:
 gemini-3.5-flash-lite answers every request that carries "none" with a
@@ -89,9 +141,10 @@ use "minimal", the closest value the model takes.
 
 `strict: True` on the tool definitions and `parallel_tool_calls=False`
 return no error, but the API does not show whether it honours them or
-ignores them silently. Nothing here relies on either: the code runs
-every tool call it receives, and a call with a wrong argument fails in
-the tool function rather than passing unnoticed.
+ignores them silently (it does ignore `tool_choice="none"`, above).
+Nothing here relies on either: the code runs every tool call it
+receives, and a call with a wrong argument fails in the tool function
+rather than passing unnoticed.
 
 Formatting is code's job. budget_tools.py returns amounts and dates
 already formatted for display ("12,000 ₪", "1.5.2027"), and the model is

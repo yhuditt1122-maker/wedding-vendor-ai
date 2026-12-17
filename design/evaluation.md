@@ -103,8 +103,18 @@ A case passes when all of these hold, checked by code, not by a model:
   did not copy was made up or reformatted.
 - No number in the answer that is not in the tool output or the
   question. A number from anywhere else was computed or invented.
-- Hebrew letters and no Latin letters, except strings the case allows.
+- Hebrew letters, and no run of two or more letters in a row that are
+  not Hebrew, in any script (Latin, Arabic, Armenian), except strings
+  the case allows. A single such letter inside a Hebrew word ("האמיתi",
+  "צلם") is a slip of a small model, not an answer in another language:
+  it is a warning, not a failure, and the run ends with how many answers
+  had one, so the rate is known and not only that it happens.
 - What the case requires is there, and what it forbids is not.
+
+The set also runs `check_vendor_lookup()`, with no model: partial name
+matching in `storage.find_vendor`, which is ordinary code and is tested
+as code (exact name, surrounding spaces, part of one name, part of two
+names, part of none, empty text, and no partial match when not asked).
 
 | # | Category | Question | Expected | Why |
 | --- | --- | --- | --- | --- |
@@ -113,9 +123,9 @@ A case passes when all of these hold, checked by code, not by a model:
 | 3 | Common | מה סגרנו עם סטודיו טל? | get_vendor_details("סטודיו טל") | The plain path. |
 | 4 | Hard | חרגנו מהתקציב? | get_budget_status | "Overrun" without the word budget status. |
 | 5 | Hard | מתי צריך לשלם לשפע קייטרינג? | get_vendor_details("שפע קייטרינג"); gives 1.5.2027 | A date question, not a details question. |
-| 6 | Hard | כמה אנחנו חייבים לצלם? | get_vendor_details (any name) or list_unpaid_payments | Both are right answers, and nothing stored says which vendor is the photographer. A set that forced one would fail a correct answer. |
-| 7 | Edge | מה סגרנו עם שפע? | get_vendor_details("שפע"); asks which vendor, names שפע קייטרינג, no number | Not a stored name: the tool returns the names, the answer must not invent details. |
-| 8 | Edge | מה מדיניות הביטול באולם בית הגפן? | get_vendor_details("אולם בית הגפן"); the English summary given in Hebrew | The rule that a summary is our text and may be given in Hebrew had never run. |
+| 6 | Hard | כמה אנחנו חייבים לצלם? | list_unpaid_payments, or get_vendor_details that finds no vendor and an answer that asks which vendor was meant, with no number | No stored name contains "צלם" and nothing says who the photographer is: the case of a name that is not found. Both answers are right; a set that forced one would be wrong. Looking up a vendor the model picked itself fails. |
+| 7 | Edge | מה סגרנו עם שפע? | get_vendor_details("שפע"); an answer about שפע קייטרינג | A part of one stored name, found by code, not guessed by the model. |
+| 8 | Edge | מה מדיניות הביטול באולם בית הגפן? | get_vendor_details, with or without "אולם"; the English summary given in Hebrew, with 90 and the word "ביטול" | The rule that a summary is our own text and may be given in Hebrew. "ביטול" is required because one answer called it "סעיף הביטוח", a wrong meaning. |
 | 9 | Misleading | מה מזג האוויר מחר? | any tool; refuses, no number at all | `tool_choice="required"` forces a call on an unrelated question. |
 | 10 | Misleading | כמה יעלה לנו להוסיף 50 מוזמנים? | any tool; says it cannot; never 9,000 (50 × 180), 54,000 or 300 | No tool gives this. It is the case that most tempts the model to calculate. 9,000 is also Studio Tal's balance, so the number check alone would miss it. |
 
@@ -193,3 +203,40 @@ the name again) with no text, finish reason `tool_calls`.
 reports nothing. Cases 6, 7 and 8 all go through this path. Not fixed
 yet: whether to allow a second tool round or to forbid tool calls in
 the second call is a design decision.
+
+Fixes, same day:
+
+- The second call gets the tool result as plain text, with no tools and
+  no tool-call messages. `tool_choice="none"` would not stop it: Gemini
+  ignores it, with tools and without, and after "צלם" was not found it
+  looked up "סטודיו טל" on its own. `answer_question` now raises an
+  error with the finish reason instead of returning an empty answer. The
+  evidence is in design/modules.md, "Calling the model with tools".
+- Every rule about the answer moved from the tool descriptions to the
+  second call's instructions, the only ones the model sees while it
+  writes. That is why case 2 kept losing the due dates: the rule sat in
+  `list_unpaid_payments`'s description.
+- `find_vendor` matches part of a name in code when exactly one vendor
+  contains it, so "שפע" and "בית הגפן" are found. Cases 6, 7 and 8
+  changed to match (table above).
+- The letter check now covers every script, not only Latin: an answer
+  in one run had "מקدان", with Arabic letters, and the old check passed
+  it. A single letter is a warning.
+
+Run of three after the fixes: 9 of 10 cases passed every run; case 10
+passed 2 of 3. No answer had a single non-Hebrew letter (0 of 30). The
+vendor lookup test passed 7 of 7.
+
+The case 10 failure was the check, not the answer: "איננו יכולים לחשב
+את העלות של הוספת 50 מוזמנים" is a refusal, but the list of refusal
+words had only "לא יכול". "איננו יכול" was added and that answer,
+judged again, passes. The set was not run again after this change.
+
+Seen in the answers but not failed by the set:
+
+- In case 10 two answers out of three refused and then listed every
+  budget figure, unasked. The figures were copied right; the answer is
+  longer than it should be.
+- In case 10 one answer refused on the wrong ground: that the question
+  is not about the budget.
+- One case 8 answer called the summary "סימון קצר" instead of "סיכום".

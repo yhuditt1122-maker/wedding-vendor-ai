@@ -39,11 +39,35 @@ def save_wedding(wedding: Wedding, path: Path = WEDDING_FILE) -> None:
     os.replace(tmp, path)
 
 
-def find_vendor(wedding: Wedding, name: str) -> Optional[VendorRecord]:
+class AmbiguousVendorName(ValueError):
+    """A partial name that matches more than one stored vendor."""
+
+    def __init__(self, name: str, candidates: list[str]):
+        super().__init__(f"'{name}' matches several vendors: {', '.join(candidates)}")
+        self.candidates = candidates
+
+
+def find_vendor(wedding: Wedding, name: str, partial: bool = False) -> Optional[VendorRecord]:
+    """The vendor with this name, ignoring surrounding spaces.
+
+    With partial=True and no exact match, a vendor whose name contains the
+    given text is found if it is the only one; if several contain it,
+    AmbiguousVendorName lists them. This is ordinary code, so the same
+    text always finds the same vendor. upsert_vendor never matches
+    partially: saving "שפע" must not overwrite "שפע קייטרינג".
+    """
+    key = _key(name)
+    if not key:
+        return None
     for record in wedding.vendors:
-        if _key(record.terms.vendor_name or "") == _key(name):
+        if _key(record.terms.vendor_name or "") == key:
             return record
-    return None
+    if not partial:
+        return None
+    matches = [r for r in wedding.vendors if key in (r.terms.vendor_name or "")]
+    if len(matches) > 1:
+        raise AmbiguousVendorName(name, [r.terms.vendor_name for r in matches])
+    return matches[0] if matches else None
 
 
 def set_total_budget(amount: float, path: Path = WEDDING_FILE) -> Wedding:
