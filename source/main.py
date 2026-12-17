@@ -1,7 +1,7 @@
-﻿from source.budget_engine import calculate_remaining_balance, contract_commitment
+﻿from source.budget_engine import budget_status, contract_commitment
 from source.contract_parser import ask_couple_for_total, extract_contract_terms
-from source.models import ContractTerms
-from source.storage import VENDORS_FILE, upsert_vendor
+from source.models import ContractTerms, VendorRecord
+from source.storage import WEDDING_FILE, load_wedding, set_total_budget, upsert_vendor
 
 
 def ask_in_terminal(question: str) -> str:
@@ -23,15 +23,21 @@ def fill_missing_total(contract: ContractTerms, contract_text: str, ask_couple) 
 
 
 def run_scenario_1() -> None:
-    raw_budget = input('Enter total wedding budget (or press Enter to exit): ').strip()
-    if not raw_budget:
+    total_budget = load_wedding().total_budget
+    if total_budget is None:
+        raw_budget = input('Enter total wedding budget (or press Enter to exit): ').strip()
+        if not raw_budget:
+            return
+        total_budget = float(raw_budget)
+        set_total_budget(total_budget)
+    else:
+        print(f'Wedding budget: {total_budget} (saved)')
+    contract_text = input('Paste vendor contract details (or press Enter to exit): ').strip()
+    if not contract_text:
         return
-    total_budget = float(raw_budget)
-    contract_text = input('Paste vendor contract details: ').strip()
     contract = extract_contract_terms(contract_text)
     fill_missing_total(contract, contract_text, ask_in_terminal)
 
-    summary = calculate_remaining_balance(total_budget, [contract])
     amount = contract_commitment(contract)
     if amount is None:
         shown = 'UNKNOWN'
@@ -42,15 +48,22 @@ def run_scenario_1() -> None:
     else:
         shown = f'{amount}'
     print(f'Vendor: {contract.vendor_name} | Total contract: {shown}')
-    print(f'Committed: {summary.committed_amount} | Remaining budget: {summary.remaining_balance} | Overrun: {summary.overrun_amount}')
-    if summary.unknown_amount_vendors:
-        print('Not counted (amount unknown): ' + ', '.join(summary.unknown_amount_vendors))
-        print('The figures above do not include these vendors.')
+
     try:
         upsert_vendor(contract)
-        print(f'Saved to {VENDORS_FILE}')
+        print(f'Saved to {WEDDING_FILE}')
+        records = load_wedding().vendors
     except ValueError as error:
         print(f'Not saved: {error}')
+        records = load_wedding().vendors + [VendorRecord(terms=contract)]
+
+    status = budget_status(records, total_budget)
+    print(f'All vendors: committed {status.committed} | paid {status.paid} | left to pay {status.left_to_pay}')
+    print(f'Budget {status.total_budget}: remaining {status.remaining_budget} | overrun {status.overrun}')
+    if status.unknown_amount_vendors:
+        print('Not counted (amount unknown): ' + ', '.join(status.unknown_amount_vendors))
+        print('The figures above do not include these vendors.')
+
 
 if __name__ == '__main__':
     run_scenario_1()

@@ -2,7 +2,7 @@
 
 from typing import Optional
 
-from source.models import BudgetSummary, ContractTerms
+from source.models import BudgetSummary, ContractTerms, BudgetStatus, VendorRecord
 
 UNKNOWN_VENDOR = "Unnamed vendor"
 
@@ -44,5 +44,51 @@ def calculate_remaining_balance(
         committed_amount=committed,
         remaining_balance=max(remaining, 0.0),
         overrun_amount=overrun,
+        unknown_amount_vendors=unknown,
+    )
+
+
+def paid_to_vendor(record: VendorRecord) -> float:
+    """The sum of a vendor's payments marked paid."""
+    return sum(p.amount for p in record.payments if p.paid)
+
+
+def budget_status(
+    records: list[VendorRecord],
+    total_budget: Optional[float] = None,
+    guest_count: Optional[int] = None,
+) -> BudgetStatus:
+    """Committed, paid and left to pay across the stored vendors, and how
+    the commitment stands against the budget.
+
+    What is left to pay is counted per vendor, and only for vendors whose
+    amount is known: a payment to a vendor of unknown amount is still paid,
+    but says nothing about what remains. With no budget stored, the
+    remaining budget and the overrun are None.
+    """
+    committed = 0.0
+    paid = 0.0
+    left = 0.0
+    unknown: list[str] = []
+    for record in records:
+        vendor_paid = paid_to_vendor(record)
+        paid += vendor_paid
+        amount = contract_commitment(record.terms, guest_count)
+        if amount is None:
+            unknown.append(record.terms.vendor_name or UNKNOWN_VENDOR)
+        else:
+            committed += amount
+            left += amount - vendor_paid
+    remaining = overrun = None
+    if total_budget is not None:
+        remaining = max(total_budget - committed, 0.0)
+        overrun = max(committed - total_budget, 0.0)
+    return BudgetStatus(
+        committed=committed,
+        paid=paid,
+        left_to_pay=left,
+        total_budget=total_budget,
+        remaining_budget=remaining,
+        overrun=overrun,
         unknown_amount_vendors=unknown,
     )

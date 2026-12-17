@@ -14,5 +14,5 @@ Run from the project root:
 
     "C:\Users\user\AppData\Local\Programs\Thonny\python.exe" -m source.main
 
-The couple's vendors are saved to `data/vendors.json`, which is kept out
+The couple's budget and vendors are saved to `data/wedding.json`, which is kept out
 of git.

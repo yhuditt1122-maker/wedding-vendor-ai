@@ -37,6 +37,25 @@ class BudgetSummary:
     unknown_amount_vendors: list[str] = field(default_factory=list)
 
 
+@dataclass
+class BudgetStatus:
+    """The wedding's figures: committed, paid, left to pay, and the budget.
+
+    committed and left_to_pay cover only vendors whose amount is known;
+    paid covers every vendor. A vendor with an unknown amount is listed by
+    name, because nothing can be said about what is left to pay it.
+    remaining_budget and overrun are None when no budget is stored.
+    """
+
+    committed: float
+    paid: float
+    left_to_pay: float
+    total_budget: Optional[float]
+    remaining_budget: Optional[float]
+    overrun: Optional[float]
+    unknown_amount_vendors: list[str] = field(default_factory=list)
+
+
 class Payment(BaseModel):
     """One payment to a vendor, recorded as given. Nothing here is computed."""
 
@@ -56,3 +75,10 @@ class VendorRecord(BaseModel):
 
     terms: ContractTerms
     payments: list[Payment] = Field(default_factory=list)
+
+
+class Wedding(BaseModel):
+    """Everything stored for one couple: the budget and the vendors."""
+
+    total_budget: Optional[float] = None
+    vendors: list[VendorRecord] = Field(default_factory=list)

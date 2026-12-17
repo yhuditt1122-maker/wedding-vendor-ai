@@ -1,7 +1,8 @@
-"""Save and read the couple's vendor records. Ordinary code, no AI.
+"""Save and read the couple's wedding: its budget and its vendors. Ordinary code, no AI.
 
-The records live in data/vendors.json at the project root. That file is the
-couple's data, not code, and is kept out of git.
+Everything lives in one file, data/wedding.json at the project root, so it
+is read in one load and written in one save and can never be half updated.
+That file is the couple's data, not code, and is kept out of git.
 """
 
 import dataclasses
@@ -9,47 +10,50 @@ import os
 from pathlib import Path
 from typing import Optional
 
-from pydantic import TypeAdapter
-
-from source.models import ContractTerms, Payment, VendorRecord
+from source.models import ContractTerms, Payment, VendorRecord, Wedding
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
-VENDORS_FILE = DATA_DIR / "vendors.json"
-
-_VENDORS = TypeAdapter(list[VendorRecord])
+WEDDING_FILE = DATA_DIR / "wedding.json"
 
 
 def _key(name: str) -> str:
     return name.strip()
 
 
-def load_vendors(path: Path = VENDORS_FILE) -> list[VendorRecord]:
-    """Every stored vendor; an empty list if nothing has been saved yet."""
+def load_wedding(path: Path = WEDDING_FILE) -> Wedding:
+    """The stored wedding; an empty one if nothing has been saved yet."""
     if not path.exists():
-        return []
-    return _VENDORS.validate_json(path.read_bytes())
+        return Wedding()
+    return Wedding.model_validate_json(path.read_bytes())
 
 
-def save_vendors(vendors: list[VendorRecord], path: Path = VENDORS_FILE) -> None:
-    """Write the whole list, creating the data folder if it is missing.
+def save_wedding(wedding: Wedding, path: Path = WEDDING_FILE) -> None:
+    """Write the whole wedding, creating the data folder if it is missing.
 
     The file is written beside the old one and then swapped in, so a crash
     mid-write never leaves the couple with half a file.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_bytes(_VENDORS.dump_json(vendors, indent=2))
+    tmp.write_text(wedding.model_dump_json(indent=2), encoding="utf-8")
     os.replace(tmp, path)
 
 
-def find_vendor(vendors: list[VendorRecord], name: str) -> Optional[VendorRecord]:
-    for record in vendors:
+def find_vendor(wedding: Wedding, name: str) -> Optional[VendorRecord]:
+    for record in wedding.vendors:
         if _key(record.terms.vendor_name or "") == _key(name):
             return record
     return None
 
 
-def upsert_vendor(terms: ContractTerms, path: Path = VENDORS_FILE) -> VendorRecord:
+def set_total_budget(amount: float, path: Path = WEDDING_FILE) -> Wedding:
+    wedding = load_wedding(path)
+    wedding.total_budget = amount
+    save_wedding(wedding, path)
+    return wedding
+
+
+def upsert_vendor(terms: ContractTerms, path: Path = WEDDING_FILE) -> VendorRecord:
     """Add a vendor, or replace the terms of the stored vendor with that name.
 
     On a vendor's first save, the contract's paid_amount becomes one Payment.
@@ -63,8 +67,8 @@ def upsert_vendor(terms: ContractTerms, path: Path = VENDORS_FILE) -> VendorReco
         terms, vendor_name=_key(terms.vendor_name), paid_amount=None
     )
 
-    vendors = load_vendors(path)
-    record = find_vendor(vendors, terms.vendor_name)
+    wedding = load_wedding(path)
+    record = find_vendor(wedding, terms.vendor_name)
     if record is None:
         payments = []
         if terms.paid_amount is not None and terms.paid_amount > 0:
@@ -76,9 +80,9 @@ def upsert_vendor(terms: ContractTerms, path: Path = VENDORS_FILE) -> VendorReco
                 )
             )
         record = VendorRecord(terms=stored_terms, payments=payments)
-        vendors.append(record)
+        wedding.vendors.append(record)
     else:
         record.terms = stored_terms
 
-    save_vendors(vendors, path)
+    save_wedding(wedding, path)
     return record
