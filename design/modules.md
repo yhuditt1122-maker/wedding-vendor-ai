@@ -3,7 +3,7 @@
 | Module | Responsibility | Status |
 | --- | --- | --- |
 | source/main.py | The terminal interface the couple uses | exists |
-| source/models.py | Shared types: ContractTerms, BudgetSummary, BudgetStatus, Wedding, VendorRecord, Payment | exists |
+| source/models.py | Shared types: ContractTerms, BudgetStatus, Wedding, VendorRecord, Payment | exists |
 | source/contract_parser.py | One LLM call: a contract's terms as typed quantities | exists as a stub |
 | source/budget_engine.py | All budget arithmetic. Ordinary code, no AI | exists |
 | source/conflicts.py | Compare a new contract with the stored ones | to build |

@@ -33,17 +33,6 @@ class ContractTerms:
 
 
 @dataclass
-class BudgetSummary:
-    """Calculated budget and remaining balance details."""
-
-    total_budget: float
-    committed_amount: float
-    remaining_balance: float
-    overrun_amount: float
-    unknown_amount_vendors: list[str] = field(default_factory=list)
-
-
-@dataclass
 class BudgetStatus:
     """The wedding's figures: committed, paid, left to pay, and the budget.
 

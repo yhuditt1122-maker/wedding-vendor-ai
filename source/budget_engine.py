@@ -2,7 +2,7 @@
 
 from typing import Optional
 
-from source.models import BudgetSummary, ContractTerms, BudgetStatus, VendorRecord
+from source.models import ContractTerms, BudgetStatus, VendorRecord
 
 UNKNOWN_VENDOR = "Unnamed vendor"
 
@@ -22,30 +22,6 @@ def contract_commitment(contract: ContractTerms, guest_count: Optional[int] = No
     if not billable:
         return None
     return contract.price_per_guest * max(billable)
-
-
-def calculate_remaining_balance(
-    total_budget: float,
-    contracts: list[ContractTerms],
-    guest_count: Optional[int] = None,
-) -> BudgetSummary:
-    committed = 0.0
-    unknown: list[str] = []
-    for contract in contracts:
-        amount = contract_commitment(contract, guest_count)
-        if amount is None:
-            unknown.append(contract.vendor_name or UNKNOWN_VENDOR)
-        else:
-            committed += amount
-    remaining = total_budget - committed
-    overrun = abs(remaining) if remaining < 0 else 0.0
-    return BudgetSummary(
-        total_budget=total_budget,
-        committed_amount=committed,
-        remaining_balance=max(remaining, 0.0),
-        overrun_amount=overrun,
-        unknown_amount_vendors=unknown,
-    )
 
 
 def paid_to_vendor(record: VendorRecord) -> float:
