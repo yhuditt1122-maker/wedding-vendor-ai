@@ -346,13 +346,48 @@ The two failures were not in the search:
 - Case 14 once got no text: the API stopped the answer with
   `content_filter: RECITATION`, and `answer_question` raised an error.
 
+Those runs used `reasoning_effort="minimal"`. An instruction to copy
+names letter by letter did not help and was removed.
+
+### Why reasoning_effort is low
+
 The misspelling ("סודיו טל", "לספקטודו טל") was measured apart, on the
-second call alone with case 11's question and result: the answer had the
-name, 9,000 ₪ and no foreign letters in 51 of 65 runs with
-`reasoning_effort="minimal"`, and in 62 of 65 with "low", in about the
-same time. The setting was not changed: it affects every answer, and is a
-decision of its own. An instruction to copy names letter by letter did
-not help and was removed.
+second call alone, with case 11's question and tool result. An answer is
+right when it has the vendor's name, 9,000 ₪ and no foreign letters.
+
+| reasoning_effort | Right answers | Average time |
+| --- | --- | --- |
+| minimal | 51 of 65 | about 0.9 s |
+| low | 62 of 65 | about 0.8 s |
+
+This is the reason for the value in `assistant.py`: "low" is right more
+often and is not slower. It does not end the misspelling: 3 of 65
+answers still had it.
+
+After the change every set ran three times, 29 December 2026, and no
+case regressed:
+
+| Set | Passed, each run | Uses the setting |
+| --- | --- | --- |
+| evaluate.py | 14, 14, 14 of 14 | no |
+| evaluate_chat.py | 5, 5, 5 of 5 | no |
+| evaluate_tools.py | 14, 14, 14 of 14 | yes |
+| evaluate_storage.py | 5, 5, 5 of 5 | no, calls no model |
+
+Only `assistant.py` sends `reasoning_effort`, so the tools set is the one
+that tests the change.
+
+### Known fault: the API blocks an answer
+
+Once the second call came back with no text and the finish reason
+`content_filter: RECITATION`: the API stopped the answer itself. It
+happened in 1 of the 223 answers of the tools set that day, in case 14:
+1 of 181 with "minimal" and 0 of 42 with "low". That is too few to say
+that "low" prevents it.
+
+`answer_question` raises an error with the finish reason, and main.py
+prints "No answer" and waits for the next question, so the couple can ask
+again. The code does not retry.
 
 ## Words that change the meaning
 

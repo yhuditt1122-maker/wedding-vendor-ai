@@ -22,9 +22,10 @@ from source.contract_parser import MODEL
 from source.storage import WEDDING_FILE
 
 # The course says reasoning_effort="none". gemini-3.5-flash-lite rejects
-# "none" with a 400 error; "minimal" is the closest value it accepts.
-# See design/modules.md, "Calling the model with tools".
-REASONING_EFFORT = "minimal"
+# "none" with a 400 error. "minimal" is the closest value it accepts, but
+# "low" misspells vendor names less, in about the same time.
+# The measurement is in design/evaluation.md, "Why reasoning_effort is low".
+REASONING_EFFORT = "low"
 
 load_dotenv()
 log = logging.getLogger(__name__)

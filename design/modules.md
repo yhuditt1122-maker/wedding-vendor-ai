@@ -207,7 +207,9 @@ gemini-3.5-flash-lite answers every request that carries "none" with a
 400 error ("Request contains an invalid argument"), with tools or
 without. We tested each parameter alone and this is the only one
 rejected; "minimal", "low", "medium" and "high" are accepted. Both calls
-use "minimal", the closest value the model takes.
+use "low". "minimal" is closer to the course's value and was used first,
+but "low" misspells vendor names less, in about the same time. The
+measurement is in design/evaluation.md, "Why reasoning_effort is low".
 
 `strict: True` on the tool definitions (all but `get_vendor_details`,
 whose parameters are optional, which strict mode does not allow) and `parallel_tool_calls=False`
