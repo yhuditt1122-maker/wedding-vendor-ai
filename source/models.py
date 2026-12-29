@@ -56,6 +56,22 @@ class BudgetStatus:
     unknown_amount_vendors: list[str] = field(default_factory=list)
 
 
+@dataclass
+class Conflict:
+    """A contradiction between two contracts, in numbers only: no wording.
+
+    extra_cost is None when the caterer's price per guest is unknown.
+    """
+
+    kind: str
+    venue_name: str
+    caterer_name: str
+    seats: int
+    minimum: int
+    gap: int
+    extra_cost: Optional[float]
+
+
 class Payment(BaseModel):
     """One payment to a vendor, recorded as given. Nothing here is computed."""
 
