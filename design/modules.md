@@ -172,6 +172,9 @@ guess in words ("if you meant סטודיו טל"); the answer instructions now
 say to ask which vendor was meant and never pick one. A second round of tool
 calls would be an agent loop, which is module 6.
 
+This is how the failure was found. Today the same question finds the
+photographer by the stored type; see "Finding a vendor by its role".
+
 `answer_question` never returns an empty string: if the model returns no
 text it raises an error with the finish reason.
 
@@ -206,7 +209,8 @@ without. We tested each parameter alone and this is the only one
 rejected; "minimal", "low", "medium" and "high" are accepted. Both calls
 use "minimal", the closest value the model takes.
 
-`strict: True` on the tool definitions and `parallel_tool_calls=False`
+`strict: True` on the tool definitions (all but `get_vendor_details`,
+whose parameters are optional, which strict mode does not allow) and `parallel_tool_calls=False`
 return no error, but the API does not show whether it honours them or
 ignores them silently (it does ignore `tool_choice="none"`, above).
 Nothing here relies on either: the code runs every tool call it
@@ -231,3 +235,42 @@ the full wording is in the contract.
 Known gap: quoting the cancellation clause word for word. It needs a
 change to the parser's instructions and so a new run of the contract
 evaluation set; that is module 3 work and is not mixed into module 4.
+
+### Finding a vendor by its role
+
+"How much is left to pay the photographer?" found nothing: the vendor is
+called "סטודיו טל", and no stored name says "צלם". So the parser now
+classifies each vendor into `vendor_type`, one of a closed list (venue,
+catering, photographer, music, flowers, other), and `get_vendor_details`
+takes either `vendor_name` or `vendor_type`, both optional. The model
+fills the name when the couple named the vendor and the type when they
+said only a role ("הצלם", "האולם", "הדי ג'יי").
+
+A type is matched exactly, in code. If the model sends both, the type is
+used.
+
+- One vendor of that type: its details.
+- Several: the same "several vendors match" error as for a name, with
+  their names. The couple is asked which one; the model never picks.
+- None: "no vendor of this type", with the types that are stored and the
+  names of any vendors that have no type.
+
+The result also has `left_to_pay`, the figure `list_unpaid_payments`
+gives. In data built through main the balance is not a stored Payment,
+so without it the model would have to subtract, which it must not do.
+
+Types reach the model in Hebrew ("צילום"), like amounts that are already
+formatted, so the couple never sees an internal value.
+
+"other" is not offered to the model and finds nobody. It says only that
+the type was unclear, so if one makeup artist is stored as "other", a
+question about the cake would find her.
+
+Known limits:
+
+- A vendor stored before `vendor_type` existed has none and is not found
+  by role until its contract is entered again. Until then the couple is
+  asked, with the names.
+- The model sometimes misspells the vendor's name in the answer ("סודיו
+  טל"). The vendor and the amounts are right, since both come from code.
+  The counts are in design/evaluation.md.

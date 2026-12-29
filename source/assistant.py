@@ -17,7 +17,7 @@ from typing import NamedTuple
 from dotenv import load_dotenv
 from openai import OpenAI
 
-from source.budget_tools import get_budget_status, get_vendor_details, list_unpaid_payments
+from source.budget_tools import TYPE_IN_HEBREW, get_budget_status, get_vendor_details, list_unpaid_payments
 from source.contract_parser import MODEL
 from source.storage import WEDDING_FILE
 
@@ -33,7 +33,8 @@ log = logging.getLogger(__name__)
 # the model never writes the answer in this call.
 CHOOSE_PROMPT = """You choose the one tool that answers a couple's
 question about their wedding vendors, payments and budget. Call it with
-the vendor name as the couple wrote it. If the question is about none of
+the vendor name as the couple wrote it, or with the vendor type when they
+named only a role ("the photographer"). If the question is about none of
 these, call get_budget_status: a tool must be called, and the answer will
 say the question is out of scope."""
 
@@ -66,11 +67,14 @@ tool that ordinary code already ran. The facts come only from that result.
   quotation marks, and say that the full wording is in the contract. It
   is our own text, not the contract's, so give it in Hebrew even if it
   is in English.
-- Only when the result has an "error" field ("vendor not found" or
-  "several vendors match"): never pick a vendor; ask the couple which
-  vendor they meant, and name the vendors the result lists. A result with
-  no "error" field is the one vendor that was found: answer about it,
-  even when its name is longer than the name asked.
+- Only when the result has an "error" field: never pick a vendor. For
+  "vendor not found" or "several vendors match", ask the couple which
+  vendor they meant, and name the vendors the result lists. For "no
+  vendor of this type", say that no vendor of that type is stored; if
+  the result lists the stored types, name them; if it lists vendors
+  without a type, name them and ask whether they meant one of these. A result with no "error"
+  field is the one vendor that was found: answer about it, even when its
+  name is longer than the name asked, or they named only a role.
 - If the question is not about the couple's vendors, payments or budget,
   say in one sentence that you can only help with those, and use nothing
   from the result.
@@ -103,23 +107,40 @@ TOOLS = [
         "function": {
             "name": "get_vendor_details",
             "description": (
-                "One vendor's contract terms and its payments (amount, description, "
-                "due date or due rule, and whether paid). A part of a name finds the "
-                "vendor when only one name contains it. If no vendor or several match, "
-                "returns an error with the names. For questions about one vendor."
+                "One vendor's contract terms, what is left to pay it, and its payments "
+                "(amount, description, due date or due rule, and whether paid). For "
+                "questions about one vendor. Fill exactly one parameter: vendor_name "
+                "when the couple named the vendor (סטודיו טל), vendor_type when they "
+                "said only a role (הצלם, האולם, הדי ג'יי, הקייטרינג). A part of a name "
+                "finds the vendor when only one name contains it. If no vendor or "
+                "several match, returns an error with the names."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "vendor_name": {
                         "type": "string",
-                        "description": "The vendor's name as stored, e.g. סטודיו טל",
-                    }
+                        "description": (
+                            "The vendor's name as the couple wrote it, e.g. סטודיו טל. "
+                            "Also for a role that is not in vendor_type's list."
+                        ),
+                    },
+                    "vendor_type": {
+                        "type": "string",
+                        # Not "other": no couple asks for it, and a role that
+                        # fits no type must not find an unrelated vendor.
+                        "enum": [t for t in TYPE_IN_HEBREW if t != "other"],
+                        "description": (
+                            "The vendor's role, when the couple gave no name: הצלם is "
+                            "photographer, האולם is venue, הדי ג'יי is music."
+                        ),
+                    },
                 },
-                "required": ["vendor_name"],
+                "required": [],
                 "additionalProperties": False,
             },
-            "strict": True,
+            # Strict mode allows no optional parameter, and here both are.
+            "strict": False,
         },
     },
     {

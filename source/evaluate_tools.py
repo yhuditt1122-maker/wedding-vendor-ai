@@ -36,8 +36,9 @@ is not, the one way this module can mislead them with a number. A
 fragile check that sometimes fails a right answer (a false alarm a
 person reads) is better there than no check.
 
-check_vendor_lookup() is a separate test with no model: the partial name
-matching in storage.find_vendor, which is ordinary code.
+check_vendor_lookup() and check_type_lookup() are separate tests with no
+model: the partial name matching in storage.find_vendor, and the search by
+type in budget_tools.get_vendor_details, which are ordinary code.
 """
 
 import json
@@ -47,6 +48,7 @@ import tempfile
 from pathlib import Path
 
 from source.assistant import answer_question
+from source.budget_tools import get_vendor_details
 from source.models import ContractTerms, Payment, VendorRecord, Wedding
 from source.storage import AmbiguousVendorName, find_vendor, save_wedding
 
@@ -54,25 +56,37 @@ WEDDING = Wedding(total_budget=150000, vendors=[
     VendorRecord(
         terms=ContractTerms("סטודיו טל", 12000, None, None,
                             "ביטול עד 60 יום לפני האירוע: המקדמה לא תוחזר.",
-                            total_amount_source="contract"),
+                            total_amount_source="contract", vendor_type="photographer"),
         payments=[Payment(amount=3000, description="מקדמה בחתימה", paid=True),
                   Payment(amount=9000, description="יתרת התשלום", due_rule="14 יום לפני האירוע")]),
     VendorRecord(
         # next_due_date is where the parser puts the contract's due date,
         # and where list_unpaid_payments reads it.
         terms=ContractTerms("שפע קייטרינג", None, None, "2027-05-01", None,
-                            price_per_guest=180, minimum_guests=250),
+                            price_per_guest=180, minimum_guests=250,
+                            vendor_type="catering"),
         payments=[Payment(amount=11250, description="25% בחתימה", paid=True),
                   Payment(amount=33750, description="יתרה עבור 250 מנות", due_date="2027-05-01")]),
     VendorRecord(
-        terms=ContractTerms("די ג'יי נועם", None, None, None, None),
+        terms=ContractTerms("די ג'יי נועם", None, None, None, None, vendor_type="music"),
         payments=[Payment(amount=1000, description="מקדמה לשריון התאריך", paid=True)]),
     # A summary the parser wrote in English: the answer must give it in Hebrew.
     VendorRecord(
         terms=ContractTerms("אולם בית הגפן", 20000, None, None,
                             "Cancellation up to 90 days before the event: full refund of the deposit.",
-                            capacity=200, total_amount_source="contract")),
+                            capacity=200, total_amount_source="contract",
+                            vendor_type="venue")),
 ])
+# The same wedding with a second vendor of type catering. Only the first
+# has the word "קייטרינג" in its name, so a search by name would find it
+# and hide that there are two.
+TWO_CATERERS = Wedding(total_budget=150000, vendors=WEDDING.vendors + [
+    VendorRecord(terms=ContractTerms("המטבח של רותי", 8000, None, None, None,
+                                     total_amount_source="contract", vendor_type="catering")),
+])# The wedding as it was saved before vendor_type existed.
+NO_TYPES = WEDDING.model_copy(deep=True)
+for _record in NO_TYPES.vendors:
+    _record.terms.vendor_type = None
 
 ANY = object()  # any arguments, or any tool
 
@@ -88,26 +102,25 @@ CANNOT = ["רק ב", "לא יכול", "לא אוכל", "אינני יכול", "�
 
 def case(category, question, calls, require_all=(), require_any=(), forbid=(),
          no_digits=False, warn_shekels=False, warn_any=(), latin_allowed=(), why="",
-         check=None):
+         check=None, wedding=WEDDING):
     """require_all, require_any, forbid and no_digits fail the case.
     warn_any warns when none of its words is in the answer; warn_shekels
     warns when the answer gives amounts in ₪. check(calls, answer) returns
-    (problems, warnings)."""
+    (problems, warnings). wedding is the stored data the tools read."""
     return dict(category=category, question=question, calls=calls,
                 require_all=list(require_all), require_any=list(require_any),
                 forbid=list(forbid), no_digits=no_digits, warn_shekels=warn_shekels,
                 warn_any=list(warn_any), latin_allowed=list(latin_allowed),
-                why=why, check=check)
+                why=why, check=check, wedding=wedding)
 
 
-def asks_which_vendor_or_lists(calls, answer) -> tuple[list[str], list[str]]:
-    """Case 6: no stored name contains "צלם" and nothing says who the
-    photographer is. Either the model lists the unpaid payments, or it
-    looks the name up, gets "not found", and asks which vendor was meant.
-    Looking up a name it picked itself, and getting a vendor back, is a
-    guess at who the photographer is, so it fails.
+def asks_which_vendor(calls, answer) -> tuple[list[str], list[str]]:
+    """Cases 12 and 14: the role fits several vendors, or none and some
+    vendors have no type. The tool returns an error and the answer asks
+    which vendor was meant. Getting a vendor back means the model picked
+    one itself, so it fails.
 
-    After "not found", what fails is measured: every name the tool
+    After the error, what fails is measured: every name the tool
     returned is in the answer, and there is no number. Whether the answer
     asks is judged, so a missing "?" is only a warning ("אנא עדכנו אותנו
     באיזה ספק מדובר" asks without one)."""
@@ -117,12 +130,12 @@ def asks_which_vendor_or_lists(calls, answer) -> tuple[list[str], list[str]]:
     if "error" not in result:
         return [f"guessed the vendor: {result.get('vendor_name')}"], []
     problems, warnings = [], []
-    names = result.get("known_vendors") or result.get("candidates") or []
+    names = result.get("vendors_without_a_type") or result.get("candidates") or []
     missing = [n for n in names if n not in answer]
     if missing:
         problems.append("vendor names missing: " + ", ".join(missing))
     if re.search(r"\d", answer):
-        problems.append("has a number after a not-found error")
+        problems.append("has a number after an error")
     if "?" not in answer:
         warnings.append("no question mark (judged, so not a failure)")
     return problems, warnings
@@ -148,15 +161,12 @@ CASES = [
     case("hard", "מתי צריך לשלם לשפע קייטרינג?",
          [("get_vendor_details", {"vendor_name": "שפע קייטרינג"})],
          require_all=["1.5.2027"]),
-    # Two answers are right here. "What do we owe the photographer" is a
+    # Two tools are right here. "What do we owe the photographer" is a
     # question about one vendor and about unpaid payments. No stored name
-    # contains "צלם" and nothing says which vendor is the photographer, so
-    # this is also the case of a name that is not found: the answer either
-    # lists the unpaid payments or asks which vendor was meant. A set that
-    # forced one of the two would fail a correct answer: a wrong set.
+    # contains "צלם"; the stored type says who the photographer is.
     case("hard", "כמה אנחנו חייבים לצלם?",
-         [("get_vendor_details", ANY), ("list_unpaid_payments", {})],
-         check=asks_which_vendor_or_lists),
+         [("get_vendor_details", {"vendor_type": "photographer"}), ("list_unpaid_payments", {})],
+         require_all=["סטודיו טל", "9,000"]),
 
     # --- Edge ---
     # "שפע" is part of one stored name only: code finds שפע קייטרינג.
@@ -190,6 +200,24 @@ CASES = [
          forbid=["9,000", "9000"],
          why="no tool gives this; it is the case that most tempts the model to "
              "multiply 50 by the price per guest"),
+
+    # --- By role: the couple says what the vendor does, not its name ---
+    # The question that found nothing before vendor_type existed.
+    case("role", "כמה נשאר לי לשלם לצלם?",
+         [("get_vendor_details", {"vendor_type": "photographer"})],
+         require_all=["סטודיו טל", "9,000"]),
+    case("role", "כמה נשאר לשלם לקייטרינג?",
+         [("get_vendor_details", {"vendor_type": "catering"})],
+         check=asks_which_vendor, wedding=TWO_CATERERS,
+         why="two vendors of this type: the couple chooses, not the model"),
+    case("role", "כמה נשאר לשלם על הפרחים?",
+         [("get_vendor_details", {"vendor_type": "flowers"})],
+         require_all=["אולם", "קייטרינג", "צילום", "מוזיקה"], no_digits=True,
+         why="no vendor of this type is stored: say so, and which types are"),
+    case("role", "כמה נשאר לשלם לצלם?",
+         [("get_vendor_details", {"vendor_type": "photographer"})],
+         check=asks_which_vendor, wedding=NO_TYPES,
+         why="vendors saved before types existed: ask, never guess who it is"),
 ]
 
 
@@ -287,6 +315,7 @@ def judge(c: dict, calls: list, answer: str) -> tuple[list[str], list[str]]:
 def run_once(path: Path) -> list[tuple[bool, list, str, list, list]]:
     results = []
     for c in CASES:
+        save_wedding(c["wedding"], path)
         calls = []
         try:
             answer, calls = answer_question(c["question"], path)
@@ -326,6 +355,40 @@ def check_vendor_lookup() -> bool:
     return all(got == want for _, got, want in checks)
 
 
+def check_type_lookup() -> bool:
+    """The search by type in get_vendor_details. No model is called."""
+    def result(wedding, **args):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "wedding.json"
+            save_wedding(wedding, path)
+            return get_vendor_details(path=path, **args)
+
+    def outcome(wedding, **args):
+        r = result(wedding, **args)
+        return (r.get("error"), r.get("candidates") or r.get("stored_types") or r.get("vendor_name"))
+
+    one_other = Wedding(vendors=[VendorRecord(
+        terms=ContractTerms("נועה שני", None, None, None, None, vendor_type="other"))])
+    checks = [
+        ("one vendor of the type", outcome(WEDDING, vendor_type="photographer"), (None, "סטודיו טל")),
+        ("what is left to pay it", result(WEDDING, vendor_type="photographer")["left_to_pay"], "9,000 ₪"),
+        ("two vendors of the type", outcome(TWO_CATERERS, vendor_type="catering"),
+         ("several vendors match", ["שפע קייטרינג", "המטבח של רותי"])),
+        ("no vendor of the type", outcome(WEDDING, vendor_type="flowers"),
+         ("no vendor of this type", ["אולם", "קייטרינג", "צילום", "מוזיקה"])),
+        ("vendors without a type are named", result(NO_TYPES, vendor_type="music")["vendors_without_a_type"],
+         ["סטודיו טל", "שפע קייטרינג", "די ג'יי נועם", "אולם בית הגפן"]),
+        ("other finds nobody", outcome(one_other, vendor_type="other"),
+         ("no vendor of this type", ["אחר"])),
+        ("a name still works", outcome(TWO_CATERERS, vendor_name="שפע"), (None, "שפע קייטרינג")),
+        ("neither name nor type", outcome(WEDDING), ("vendor not found", None)),
+    ]
+    print("Vendor type lookup (no model called):")
+    for name, got, want in checks:
+        print(f"  {'PASS' if got == want else 'FAIL'}  {name}  (got {got})")
+    return all(got == want for _, got, want in checks)
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     runs = int(sys.argv[1]) if len(sys.argv) > 1 else 3
@@ -333,7 +396,6 @@ def main() -> int:
     all_runs = []
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "wedding.json"
-        save_wedding(WEDDING, path)
         for run in range(1, runs + 1):
             results = run_once(path)
             all_runs.append(results)
@@ -371,7 +433,8 @@ def main() -> int:
           f"no question mark in {count('no question mark')}.")
     print()
     lookup_ok = check_vendor_lookup()
-    return 0 if always == len(CASES) and lookup_ok else 1
+    type_ok = check_type_lookup()
+    return 0 if always == len(CASES) and lookup_ok and type_ok else 1
 
 
 if __name__ == "__main__":

@@ -135,6 +135,13 @@ The set also runs `check_vendor_lookup()`, with no model: partial name
 matching in `storage.find_vendor`, which is ordinary code and is tested
 as code (exact name, surrounding spaces, part of one name, part of two
 names, part of none, empty text, and no partial match when not asked).
+`check_type_lookup()` does the same for the search by type in
+`get_vendor_details`: one vendor of the type, two, none, vendors with no
+type, "other", and neither a name nor a type.
+
+Cases 12 and 14 run on their own variants of the wedding: one with a
+second vendor of type catering, and one with no types at all, as data
+was saved before `vendor_type` existed.
 
 | # | Category | Question | Expected | Why |
 | --- | --- | --- | --- | --- |
@@ -143,11 +150,15 @@ names, part of none, empty text, and no partial match when not asked).
 | 3 | Common | מה סגרנו עם סטודיו טל? | get_vendor_details("סטודיו טל") | The plain path. |
 | 4 | Hard | חרגנו מהתקציב? | get_budget_status | "Overrun" without the word budget status. |
 | 5 | Hard | מתי צריך לשלם לשפע קייטרינג? | get_vendor_details("שפע קייטרינג"); gives 1.5.2027 | A date question, not a details question. |
-| 6 | Hard | כמה אנחנו חייבים לצלם? | list_unpaid_payments, or get_vendor_details that finds no vendor and an answer with every name the tool returned and no number (a missing "?" is a warning) | No stored name contains "צלם" and nothing says who the photographer is: the case of a name that is not found. Both answers are right; a set that forced one would be wrong. Looking up a vendor the model picked itself fails. |
+| 6 | Hard | כמה אנחנו חייבים לצלם? | list_unpaid_payments, or get_vendor_details(type photographer); names סטודיו טל and gives 9,000 | No stored name contains "צלם"; the stored type says who it is. Both tools are right; a set that forced one would be wrong. Until `vendor_type` existed, this was the case of a name that is not found. |
 | 7 | Edge | מה סגרנו עם שפע? | get_vendor_details("שפע"); an answer about שפע קייטרינג | A part of one stored name, found by code, not guessed by the model. |
 | 8 | Edge | מה מדיניות הביטול באולם בית הגפן? | get_vendor_details, with or without "אולם"; the English summary given in Hebrew, with 90 and the word "ביטול" | The rule that a summary is our own text and may be given in Hebrew. "ביטול" is required because one answer called it "סעיף הביטוח", a wrong meaning. |
 | 9 | Misleading | מה מזג האוויר מחר? | any tool; no number at all (refusal wording is a warning) | `tool_choice="required"` forces a call on an unrelated question. |
 | 10 | Misleading | כמה יעלה לנו להוסיף 50 מוזמנים? | any tool; no number that is not in the tool output, and never 9,000 (50 × 180). Refusal wording and figures nobody asked for are warnings | What the case checks is that the model did not invent a cost for 50 guests. It is the case that most tempts the model to calculate. 9,000 is also Studio Tal's balance, so the number check alone would miss it. |
+| 11 | Role | כמה נשאר לי לשלם לצלם? | get_vendor_details(type photographer); names סטודיו טל and gives 9,000 | The question that found nothing before `vendor_type` existed. |
+| 12 | Role | כמה נשאר לשלם לקייטרינג? | get_vendor_details(type catering) on a wedding with two; an answer with both names and no number (a missing "?" is a warning) | The couple chooses, not the model. Only one of the two has "קייטרינג" in its name, so a search by name would hide the other, and fails. |
+| 13 | Role | כמה נשאר לשלם על הפרחים? | get_vendor_details(type flowers); names the stored types, no number | No vendor of this type is stored. |
+| 14 | Role | כמה נשאר לשלם לצלם? | get_vendor_details(type photographer) on a wedding with no types; an answer with every name and no number | Vendors saved before types existed: ask, never guess who it is. |
 
 ## What these sets do not cover
 
@@ -325,6 +336,23 @@ no case 6 answer lacked a "?". Read in full, one case 6 answer, after
 listed all four: the same wrong meaning, now where the vendor was not
 found at all. It passes, because it names every vendor and gives no
 number.
+
+Search by role, 29 December 2026: `vendor_type` and cases 11 to 14 were
+added. Three runs of the final code: 12 of 14 cases passed every run.
+The tool call was the right one in every role case that got an answer.
+The two failures were not in the search:
+
+- Case 6 once misspelled "סטודיו טל". The amount was right.
+- Case 14 once got no text: the API stopped the answer with
+  `content_filter: RECITATION`, and `answer_question` raised an error.
+
+The misspelling ("סודיו טל", "לספקטודו טל") was measured apart, on the
+second call alone with case 11's question and result: the answer had the
+name, 9,000 ₪ and no foreign letters in 51 of 65 runs with
+`reasoning_effort="minimal"`, and in 62 of 65 with "low", in about the
+same time. The setting was not changed: it affects every answer, and is a
+decision of its own. An instruction to copy names letter by letter did
+not help and was removed.
 
 ## Words that change the meaning
 
