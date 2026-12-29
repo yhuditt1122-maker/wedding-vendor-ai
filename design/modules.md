@@ -47,12 +47,42 @@ due_date (YYYY-MM-DD) when a calendar date is known, a due_rule with the
 due term as the contract words it ("14 days before the event"), and
 whether it is paid.
 
+### Saving a vendor under a similar name
+
+`upsert_vendor` looks for the vendor being saved in three steps, in this
+order:
+
+1. An exact match on the name, with surrounding spaces ignored. The
+   stored vendor is updated and nothing is asked.
+2. `find_vendor` with `partial=True`: the new name is contained, as one
+   piece, in exactly one stored name.
+3. If step 2 finds nothing, a comparison by words: all the words of one
+   name are in the other, in any order. This finds "קייטרינג שפע" for
+   "שפע קייטרינג", and "אולם בית הגפן" for "בית הגפן", which step 2 misses.
+
+Every match that is not exact needs the couple's explicit confirmation,
+through `confirm_same_vendor`. If they confirm, the stored vendor is
+updated and keeps its stored name. If they decline, if several vendors
+match, or if no `confirm_same_vendor` was passed, a new vendor is added.
+So saving "שפע" can never overwrite "שפע קייטרינג" without a yes.
+
+An update never erases: a new value of None keeps the stored one.
+
+Known limits:
+
+- A stored total wins over a new price per guest. When the new contract
+  states no total, its None does not overwrite the stored total, and a
+  stated total always wins in the budget. If the caterer's price changed,
+  the budget is still computed from the old total.
+- The comparison by words may suggest different vendors that share
+  words. That is why it always asks and never merges on its own.
+
 ### Payments have one source
 
 `payments` is the only place that says what was paid or is due. On a
 vendor's first save, the contract's `paid_amount` becomes one Payment
 marked paid, and `paid_amount` is stored as null. An update to a stored
-vendor replaces its terms and keeps its payments. Nothing reads
+vendor changes its terms and keeps its payments. Nothing reads
 `ContractTerms.paid_amount` after extraction.
 
 So the parser and the contract evaluation set stay as they are, and two
@@ -153,9 +183,9 @@ answer left out the due dates in 2 of 3 runs.
 
 A vendor name is matched in code, not by the model: `find_vendor` with
 `partial=True` finds a vendor whose name contains the given text when
-exactly one does, and reports the candidates when several do. Only
-lookups match partially; `upsert_vendor` matches exactly, so saving
-"שפע" can never overwrite "שפע קייטרינג".
+exactly one does, and reports the candidates when several do. This is
+for lookups. Saving goes further, but only to ask the couple: see
+"Saving a vendor under a similar name".
 
 A found vendor's result says how it was found, in `match`: the exact
 name, or part of the name with this the only vendor that contains it. A
