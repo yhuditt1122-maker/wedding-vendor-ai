@@ -13,6 +13,14 @@ def ask_in_terminal(question: str) -> str:
     return input('You: ')
 
 
+def ask_same_vendor(new_name: str, stored_name: str) -> bool:
+    """Ask until the answer is כן or לא: a merge needs an explicit yes."""
+    while True:
+        answer = input(f'Is "{new_name}" the same vendor as "{stored_name}" already saved? (כן/לא) ').strip()
+        if answer in ('כן', 'לא'):
+            return answer == 'כן'
+
+
 def fill_missing_total(contract: ContractTerms, contract_text: str, ask_couple) -> None:
     """Scenario 2: the code, not the model, decides that the amount is missing.
 
@@ -68,7 +76,10 @@ def run_scenario_1() -> None:
         print(f'Vendor: {contract.vendor_name} | Total contract: {shown}')
 
         try:
-            upsert_vendor(contract)
+            upsert_vendor(
+                contract,
+                confirm_same_vendor=lambda stored_name: ask_same_vendor(contract.vendor_name, stored_name),
+            )
             print(f'Saved to {WEDDING_FILE}')
         except ValueError as error:
             print(f'Not saved: {error}')

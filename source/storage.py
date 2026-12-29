@@ -8,7 +8,7 @@ That file is the couple's data, not code, and is kept out of git.
 import dataclasses
 import os
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from source.models import ContractTerms, Payment, VendorRecord, Wedding
 
@@ -53,8 +53,9 @@ def find_vendor(wedding: Wedding, name: str, partial: bool = False) -> Optional[
     With partial=True and no exact match, a vendor whose name contains the
     given text is found if it is the only one; if several contain it,
     AmbiguousVendorName lists them. This is ordinary code, so the same
-    text always finds the same vendor. upsert_vendor never matches
-    partially: saving "שפע" must not overwrite "שפע קייטרינג".
+    text always finds the same vendor. upsert_vendor uses a partial match
+    only to ask the couple: saving "שפע" must not overwrite "שפע קייטרינג"
+    unless they confirm it is the same vendor.
     """
     key = _key(name)
     if not key:
@@ -70,6 +71,43 @@ def find_vendor(wedding: Wedding, name: str, partial: bool = False) -> Optional[
     return matches[0] if matches else None
 
 
+def _find_similar_vendor(wedding: Wedding, name: str) -> Optional[VendorRecord]:
+    """A stored vendor that may be the same one under another name.
+
+    First find_vendor's partial match. It looks for the text as one piece
+    inside a stored name, so it misses "קייטרינג שפע" for "שפע קייטרינג" and
+    "אולם בית הגפן" for "בית הגפן". If it finds nothing, names are compared
+    by words: all the words of one are in the other, in any order. This is
+    wider than a lookup may be, so the result is only ever a question to
+    the couple. Several matches raise AmbiguousVendorName.
+    """
+    record = find_vendor(wedding, name, partial=True)
+    if record is not None:
+        return record
+    words = set(name.split())
+    matches = []
+    for candidate in wedding.vendors:
+        stored = set((candidate.terms.vendor_name or "").split())
+        if words and stored and (words <= stored or stored <= words):
+            matches.append(candidate)
+    if len(matches) > 1:
+        raise AmbiguousVendorName(name, [r.terms.vendor_name for r in matches])
+    return matches[0] if matches else None
+
+
+def _merge_terms(stored: ContractTerms, new: ContractTerms) -> ContractTerms:
+    """The stored terms updated with every new value that is not None.
+
+    The stored vendor name is kept.
+    """
+    changes = {
+        f.name: getattr(new, f.name)
+        for f in dataclasses.fields(new)
+        if f.name != "vendor_name" and getattr(new, f.name) is not None
+    }
+    return dataclasses.replace(stored, **changes)
+
+
 def set_total_budget(amount: float, path: Path = WEDDING_FILE) -> Wedding:
     wedding = load_wedding(path)
     wedding.total_budget = amount
@@ -77,12 +115,24 @@ def set_total_budget(amount: float, path: Path = WEDDING_FILE) -> Wedding:
     return wedding
 
 
-def upsert_vendor(terms: ContractTerms, path: Path = WEDDING_FILE) -> VendorRecord:
-    """Add a vendor, or replace the terms of the stored vendor with that name.
+def upsert_vendor(
+    terms: ContractTerms,
+    path: Path = WEDDING_FILE,
+    confirm_same_vendor: Optional[Callable[[str], bool]] = None,
+) -> VendorRecord:
+    """Add a vendor, or update the terms of the stored vendor with that name.
+
+    When no stored name is exactly this one but a single vendor has a
+    similar name, confirm_same_vendor is called with the stored name. True
+    updates that vendor, which keeps its stored name. In every other case,
+    including several similar names or no confirm_same_vendor, the vendor
+    is added as new: two vendors are never merged without confirmation.
+
+    An update never erases: a new value of None keeps the stored one.
 
     On a vendor's first save, the contract's paid_amount becomes one Payment.
     From then on payments is the only record of what was paid: an update
-    replaces the terms but keeps the stored payments, and paid_amount is
+    changes the terms but keeps the stored payments, and paid_amount is
     never stored, so no second number can contradict them.
     """
     if not terms.vendor_name or not _key(terms.vendor_name):
@@ -93,6 +143,13 @@ def upsert_vendor(terms: ContractTerms, path: Path = WEDDING_FILE) -> VendorReco
 
     wedding = load_wedding(path)
     record = find_vendor(wedding, terms.vendor_name)
+    if record is None and confirm_same_vendor is not None:
+        try:
+            similar = _find_similar_vendor(wedding, terms.vendor_name)
+        except AmbiguousVendorName:
+            similar = None
+        if similar is not None and confirm_same_vendor(similar.terms.vendor_name):
+            record = similar
     if record is None:
         payments = []
         if terms.paid_amount is not None and terms.paid_amount > 0:
@@ -107,7 +164,7 @@ def upsert_vendor(terms: ContractTerms, path: Path = WEDDING_FILE) -> VendorReco
         record = VendorRecord(terms=stored_terms, payments=payments)
         wedding.vendors.append(record)
     else:
-        record.terms = stored_terms
+        record.terms = _merge_terms(record.terms, stored_terms)
 
     save_wedding(wedding, path)
     return record
