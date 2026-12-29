@@ -2,21 +2,33 @@
 
 | Module | Responsibility | Status |
 | --- | --- | --- |
-| source/main.py | The terminal interface the couple uses | exists |
-| source/models.py | Shared types: ContractTerms, BudgetStatus, Wedding, VendorRecord, Payment | exists |
-| source/contract_parser.py | One LLM call: a contract's terms as typed quantities | exists as a stub |
+| source/main.py | The terminal interface the couple uses, and the wording of what it prints | exists |
+| source/models.py | Shared types: ContractTerms, VendorType, BudgetStatus, Conflict, Payment, VendorRecord, Wedding | exists |
+| source/contract_parser.py | Calls the model: extracts a contract's terms as typed values, and runs the short chat that asks the couple for a missing total | exists |
 | source/budget_engine.py | All budget arithmetic. Ordinary code, no AI | exists |
-| source/conflicts.py | Compare a new contract with the stored ones | to build |
-| source/storage.py | Save and read the wedding (budget, vendors, payments) in data/wedding.json | exists |
-| source/budget_tools.py | Tool definitions and dispatch for the LLM | the three functions exist; the model is not connected yet |
+| source/conflicts.py | Finds contradictions between the vendors' contracts and returns numbers only. Ordinary code, no AI | exists for a caterer's minimum over a hall's capacity; NOT IMPLEMENTED: the final-count dates in scenario 3 |
+| source/storage.py | Saves and reads the wedding (budget, vendors, payments) in data/wedding.json | exists |
+| source/budget_tools.py | The three functions the model may choose from: budget status, one vendor's details, what is left to pay. Ordinary code, never calls the model | exists |
+| source/assistant.py | Calls the model: answers the couple's questions. Holds the tool definitions and runs the tool the model chose | exists |
 
-Information flow: main.py calls contract_parser.py for a pasted
-contract, then conflicts.py to check it against what storage.py holds,
-then budget_engine.py for the figures.
+Information flow, in the order main.py runs it:
 
-Only contract_parser.py and, later, budget_tools.py talk to the model.
-Every other module is ordinary deterministic code. A module that needs a
-number gets it from budget_engine.py and never computes it itself.
+1. For each contract the couple pastes, contract_parser.py extracts the
+   terms. If budget_engine.py cannot tell the amount, contract_parser.py
+   asks the couple for the total. storage.py then saves the vendor.
+2. After the last contract, conflicts.py checks all the vendors together:
+   the stored ones, and any from this run that could not be saved because
+   they have no name.
+3. budget_engine.py computes the figures over the same vendors.
+4. The couple asks questions. assistant.py has the model choose a function
+   from budget_tools.py, runs it, and has the model word the answer. The
+   functions read the vendors from storage.py and the figures from
+   budget_engine.py.
+
+Only contract_parser.py and assistant.py talk to the model. Every other
+module is ordinary deterministic code. Budget figures come only from
+budget_engine.py, and the gap and extra cost of a conflict only from
+conflicts.py; the model never computes a number.
 
 ## Stored data
 
@@ -30,9 +42,10 @@ file: data/wedding.json at the project root.
 
 One file means one load and one save, so the budget and the vendors can
 never be half updated against each other. Fields the wedding gains later
-(the guest count that scenario 3 needs) go in this object, not in a new
-file. The file is the couple's data, so data/ is in .gitignore;
-save_wedding creates the folder when it is missing.
+go in this object, not in a new file. No guest count is stored: the part
+of scenario 3 that is implemented works without one. The file is the
+couple's data, so data/ is in .gitignore; save_wedding creates the folder
+when it is missing.
 
 storage.py offers load_wedding, save_wedding, set_total_budget,
 find_vendor and upsert_vendor; the last two work inside the wedding. A
