@@ -98,13 +98,16 @@ def _find_similar_vendor(wedding: Wedding, name: str) -> Optional[VendorRecord]:
 def _merge_terms(stored: ContractTerms, new: ContractTerms) -> ContractTerms:
     """The stored terms updated with every new value that is not None.
 
-    The stored vendor name is kept.
+    The stored vendor name is kept. A new vendor_type of "other" says only
+    that the new text was not clear, so it does not replace a stored type.
     """
     changes = {
         f.name: getattr(new, f.name)
         for f in dataclasses.fields(new)
         if f.name != "vendor_name" and getattr(new, f.name) is not None
     }
+    if new.vendor_type == "other" and stored.vendor_type is not None:
+        del changes["vendor_type"]
     return dataclasses.replace(stored, **changes)
 
 
@@ -128,7 +131,8 @@ def upsert_vendor(
     including several similar names or no confirm_same_vendor, the vendor
     is added as new: two vendors are never merged without confirmation.
 
-    An update never erases: a new value of None keeps the stored one.
+    An update never erases: a new value of None keeps the stored one, and
+    so does a vendor_type of "other" when a type is stored.
 
     On a vendor's first save, the contract's paid_amount becomes one Payment.
     From then on payments is the only record of what was paid: an update

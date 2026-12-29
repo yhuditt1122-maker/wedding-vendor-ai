@@ -66,7 +66,9 @@ updated and keeps its stored name. If they decline, if several vendors
 match, or if no `confirm_same_vendor` was passed, a new vendor is added.
 So saving "שפע" can never overwrite "שפע קייטרינג" without a yes.
 
-An update never erases: a new value of None keeps the stored one.
+An update never erases: a new value of None keeps the stored one. In the
+same way a less exact value does not replace a more exact one: a
+`vendor_type` of "other" keeps the type already stored.
 
 Known limits:
 
@@ -76,6 +78,9 @@ Known limits:
   the budget is still computed from the old total.
 - The comparison by words may suggest different vendors that share
   words. That is why it always asks and never merges on its own.
+- A vendor stored with a wrong type cannot be corrected to "other" by
+  entering its contract again, because "other" never replaces a stored
+  type. Another specific type does replace it.
 
 ### Payments have one source
 

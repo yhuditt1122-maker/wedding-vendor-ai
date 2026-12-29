@@ -76,12 +76,30 @@ def none_does_not_erase() -> list[tuple]:
     ]
 
 
+def other_does_not_erase_type() -> list[tuple]:
+    def type_after(stored_type, new_type):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "wedding.json"
+            for vendor_type in (stored_type, new_type):
+                upsert_vendor(ContractTerms(STORED, None, None, None, None,
+                                            vendor_type=vendor_type), path)
+            return load_wedding(path).vendors[0].terms.vendor_type
+
+    return [
+        ("other keeps a stored catering", type_after("catering", "other"), "catering"),
+        ("a specific type replaces other", type_after("other", "catering"), "catering"),
+        ("a specific type replaces another", type_after("venue", "catering"), "catering"),
+        ("other is stored when no type was", type_after(None, "other"), "other"),
+    ]
+
+
 # Each case returns (check, got, expected) tuples.
 CASES = [
     ("same words in another order, confirmed", confirmed),
     ("same words in another order, declined", declined),
     ("same words in another order, no confirm_same_vendor", no_confirm_function),
     ("update with cancellation_policy=None", none_does_not_erase),
+    ("update with vendor_type=other", other_does_not_erase_type),
 ]
 
 
