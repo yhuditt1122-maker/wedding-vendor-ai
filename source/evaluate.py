@@ -5,6 +5,8 @@ Run from the project root:  python -m source.evaluate
 Each case is a contract text and the amount fields we expect. The check is
 automatic: field against field, no model judges the result. A field
 expected to be None must come back None, so an invented number fails.
+vendor_type is checked where a case gives one; elsewhere the expected
+column shows "-" and the value that came back is printed but not judged.
 """
 
 import sys
@@ -21,12 +23,13 @@ SHORT = {
 }
 
 
-def expect(total=None, per_guest=None, minimum=None, capacity=None) -> dict:
+def expect(total=None, per_guest=None, minimum=None, capacity=None, vendor_type=None) -> dict:
     return {
         "total_amount": total,
         "price_per_guest": per_guest,
         "minimum_guests": minimum,
         "capacity": capacity,
+        "vendor_type": vendor_type,  # None: not checked
     }
 
 
@@ -95,6 +98,23 @@ CASES = [
      "Kosher meat catering by Beit HaShef: 210 NIS per portion including VAT, "
      "minimum order of 180 portions.",
      expect(per_guest=210, minimum=180)),
+
+    # --- Vendor type: the kinds in scenario 1's table, in other words ---
+    ("vendor type", "photographer, Hebrew, never says so",
+     "הסכם עם 'רגעים של אור'. נתעד את יום החתונה מההתארגנות ועד הריקודים, "
+     "ונמסור כ-700 תמונות ערוכות ואלבום מודפס תוך חודשיים. התמורה הכוללת: "
+     "9,800 ש\"ח.",
+     expect(total=9800, vendor_type="photographer")),
+    ("vendor type", "catering, English, never says so",
+     "Agreement with Thyme & Salt. We will cook and serve a three-course "
+     "vegetarian dinner with waiters and tableware. The price is 210 NIS per "
+     "guest, and at least 140 guests will be charged.",
+     expect(per_guest=210, minimum=140, vendor_type="catering")),
+    ("vendor type", "venue, English, never says so",
+     "The Old Mill estate is reserved for your wedding on the evening of 3 June "
+     "2027, including the garden, the dance floor and parking. Up to 350 people "
+     "may attend. The full price is 31,000 NIS.",
+     expect(total=31000, capacity=350, vendor_type="venue")),
 ]
 
 
@@ -109,7 +129,8 @@ def show(values: dict) -> str:
         if v is None:
             return "None"
         return f"{float(v):g}"
-    return " ".join(f"{SHORT[f]}={fmt(values[f])}" for f in FIELDS)
+    amounts = " ".join(f"{SHORT[f]}={fmt(values[f])}" for f in FIELDS)
+    return f"{amounts} type={values['vendor_type'] or '-'}"
 
 
 def main() -> int:
@@ -120,6 +141,9 @@ def main() -> int:
             terms = extract_contract_terms(text)
             got = {f: getattr(terms, f) for f in FIELDS}
             wrong = [SHORT[f] for f in FIELDS if not same(expected[f], got[f])]
+            got["vendor_type"] = terms.vendor_type
+            if expected["vendor_type"] not in (None, terms.vendor_type):
+                wrong.append("type")
             result = "PASS" if not wrong else "FAIL: " + ", ".join(wrong)
             got_text = show(got)
         except Exception as error:  # one broken case must not stop the run

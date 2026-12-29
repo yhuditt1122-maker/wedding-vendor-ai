@@ -18,6 +18,9 @@ to be `None` must come back `None`: the most expensive mistake this
 module can make is a number the contract never stated, and a check that
 skipped empty fields would let that through.
 
+`vendor_type` is compared where a case gives one. In the other cases the
+type that came back is printed and not judged.
+
 Vendor names, dates and cancellation terms are not checked yet. They are
 free text, and comparing them needs rules we have not written.
 
@@ -39,6 +42,7 @@ free text, and comparing them needs rules we have not written.
 | Hard | Catering with a price per guest and a minimum, no total, once in English and once in Hebrew. A total written in words. A contract with several numbers (centrepieces, setup hours, start time, overtime rate) where only one is the total. | The amount is there, but not as one plain figure. The model must copy the parts without multiplying them, read a number spelled out, and pick the right number among several. |
 | Edge | A contract with no amount at all. A price per guest with no minimum. | The right answer is mostly `None`. These catch a model that fills a gap rather than leave it empty. |
 | Misleading | A Hebrew venue contract with a capacity of 300 people and a 5,000 NIS deposit, the balance set by the final guest count. Expected: `capacity` 300, everything else `None`. | 300 looks like a minimum and 5,000 looks like a total. Neither is. Reading capacity as a minimum would later make the venue look like it contradicts the caterer when it does not (scenario 3). |
+| Vendor type | A photographer, a caterer and a venue, the three kinds in scenario 1's table, in new contracts that describe the service without naming the kind. | The type is a classification, so the model must recognise the kind from what the vendor does, not copy a word. |
 | Different styles | Spread across the other categories: English and Hebrew, digits and words, short lists and full sentences, NIS and ש"ח. | Couples paste whatever the vendor sent. A set in one language and one style would hide failures in the others. |
 | Failures that happened | A contract saying "Price to be agreed". Catering with no total. | "Price to be agreed" made the scenario 2 chat end without asking a question. Catering with no total crashed the program in `budget_engine.py`. Both were fixed outside the extraction; the cases stay so the extraction keeps returning `None` for them. |
 

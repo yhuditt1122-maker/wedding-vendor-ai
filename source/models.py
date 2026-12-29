@@ -1,9 +1,12 @@
 """Structured data types used across wedding-vendor-ai modules."""
 
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
+
+# A closed list, so the model classifies a vendor and never words its type.
+VendorType = Literal["venue", "catering", "photographer", "music", "flowers", "other"]
 
 
 @dataclass
@@ -24,6 +27,9 @@ class ContractTerms:
     capacity: Optional[int] = None
     # Where total_amount came from: "contract", "couple", or None if unknown.
     total_amount_source: Optional[str] = None
+    # "other" is a type the contract does not make clear. None is a vendor
+    # stored before this field existed.
+    vendor_type: Optional[VendorType] = None
 
 
 @dataclass

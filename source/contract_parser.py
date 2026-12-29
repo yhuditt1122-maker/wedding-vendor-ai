@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 from openai import OpenAI
 from pydantic import BaseModel, Field
 
-from source.models import ContractTerms
+from source.models import ContractTerms, VendorType
 
 load_dotenv()
 
@@ -32,12 +32,21 @@ a value: if a term is not stated explicitly, return null for it.
   maximum is never a minimum.
 - capacity: the most guests the vendor or place can take ("capacity",
   "seats", "up to", "maximum"). It is an upper limit, not a minimum.
+- vendor_type: what kind of vendor this is. Choose exactly one value from
+  this list: venue, catering, photographer, music, flowers, other. Never
+  return a value that is not in the list, and never return null here: if
+  the contract does not make the kind of vendor clear, or no other value
+  fits, return other.
 Copy numbers as written. Do not multiply, add or fill in any value.
 Amounts are plain numbers in the contract's currency, without symbols."""
 
 
 class ExtractedTerms(BaseModel):
-    """The model's output. Every field is optional so nothing is invented."""
+    """The model's output. Every term is optional so nothing is invented.
+
+    vendor_type is the exception: it is required, and "other" is the value
+    for a contract that does not make it clear.
+    """
 
     vendor_name: Optional[str] = Field(None, description="Vendor or business name")
     total_amount: Optional[float] = Field(None, description="Total contract price")
@@ -47,6 +56,7 @@ class ExtractedTerms(BaseModel):
     price_per_guest: Optional[float] = Field(None, description="Stated price per guest or portion")
     minimum_guests: Optional[int] = Field(None, description="Guests or portions paid for even if fewer come")
     capacity: Optional[int] = Field(None, description="Most guests the vendor or place can take; an upper limit")
+    vendor_type: VendorType = Field(description="The kind of vendor; other if the contract does not make it clear")
 
 
 def extract_contract_terms(contract_text: str) -> ContractTerms:
