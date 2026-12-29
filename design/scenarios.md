@@ -37,6 +37,11 @@ Contract: "DJ Noam, music for the evening. Price to be agreed."
 | Venue: seats 200 | Catering: minimum 250 portions | 50 portions with no seat, 9,000 NIS |
 | Venue: final count 14 days before | Catering: final count 21 days before | The venue's date is already past the caterer's |
 
+Current limit: the capacity rule takes the smallest capacity and the
+largest minimum across all stored vendors. If the couple saved two halls
+to compare them, the smaller one is the one that counts, even if they
+booked the larger. The MVP has one hall, so this is acceptable.
+
 ## 4. The budget table
 
 After a contract is saved, the couple sees committed, paid, remaining,
