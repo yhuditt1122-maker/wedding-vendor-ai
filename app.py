@@ -51,7 +51,8 @@ def budget_text() -> str:
         lines.append(f"- **יתרה בתקציב:** {shekels(status.remaining_budget)}")
     if status.unknown_amount_vendors:
         lines.append("- **ספקים שהסכום שלהם לא ידוע:** " + ", ".join(status.unknown_amount_vendors)
-                     + " (לא נכללים בהתחייבויות, בנשאר לשלם וביתרה)")
+                     + " (לא נכללים בהתחייבויות, בנשאר לשלם וביתרה)."
+                     + " מה ששולם להם כן נכלל בשולם.")
     return "\n".join(lines)
 
 
