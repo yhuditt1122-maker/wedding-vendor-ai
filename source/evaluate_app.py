@@ -18,9 +18,11 @@ from openai import OpenAIError
 
 import app
 import source.contract_parser as parser
+from source import summary_notes
 from source.contract_parser import MAX_QUESTIONS, AmountChatTurn, ExtractedTerms
 from source.models import ContractTerms, Payment, VendorRecord, Wedding
 from source.storage import load_wedding, save_wedding
+from source.summary_notes import SummaryNotes
 
 DJ = ExtractedTerms(vendor_name="די ג'יי עידו", vendor_type="music")
 CATERER = ExtractedTerms(vendor_name="קייטרינג רון", vendor_type="catering",
@@ -40,7 +42,7 @@ def total(amount: float) -> AmountChatTurn:
 class Page:
     """The page's steps on a temporary wedding, with a fake model.
 
-    turns are what the model returns in the chat, in order; an exception is
+    turns are what the model returns after the terms, in order; an exception is
     raised instead. sent holds the messages of each call in the chat.
     """
 
@@ -60,15 +62,15 @@ class Page:
 
     def __enter__(self):
         self.folder = tempfile.TemporaryDirectory()
-        self.real = parser.OpenAI, app.WEDDING_FILE
+        self.real = parser.OpenAI, summary_notes.OpenAI, app.WEDDING_FILE
         fake = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(parse=self._parse)))
-        parser.OpenAI = lambda: fake
+        parser.OpenAI = summary_notes.OpenAI = lambda: fake
         app.WEDDING_FILE = Path(self.folder.name) / "wedding.json"
         save_wedding(Wedding(total_budget=90000, vendors=self.vendors), app.WEDDING_FILE)
         return self
 
     def __exit__(self, *_):
-        parser.OpenAI, app.WEDDING_FILE = self.real
+        parser.OpenAI, summary_notes.OpenAI, app.WEDDING_FILE = self.real
         self.folder.cleanup()
 
     def stored(self) -> list[tuple]:
@@ -223,6 +225,19 @@ def total_budget() -> list[tuple]:
         ]
 
 
+def summary_shown() -> list[tuple]:
+    note = "נשאר לשלם לרון קייטרינג 40,000 ₪."
+    with Page(DJ, [SummaryNotes(notes=[note])], vendors=[stored_caterer()]):
+        text, button, path = app.create_summary()
+        file = Path(path.strip("`")).read_text(encoding="utf-8")
+        return [
+            ("the page shows the text of the file", text, file),
+            ("the note is there once", text.count(note), 1),
+            ("the button gives that file", Path(button.value["path"] if isinstance(button.value, dict)
+                                                else button.value).name, "summary.txt"),
+        ]
+
+
 def calls_fail() -> list[tuple]:
     error = OpenAIError("no connection")
     with Page(DJ, [question("מה הסכום?"), error, total(4500)]) as page:
@@ -252,6 +267,7 @@ CASES = [
     ("the name changed after the question about a similar vendor", name_changed_after_asking),
     ("the name and the total edited in the boxes", boxes_edited),
     ("setting the total budget", total_budget),
+    ("the summary on the page", summary_shown),
     ("a call to the model fails", calls_fail),
 ]
 

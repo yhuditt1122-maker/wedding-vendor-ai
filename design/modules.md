@@ -75,11 +75,14 @@ file is the couple's data, and data/ is in .gitignore.
    pay each vendor, by the same rule as `list_unpaid_payments`. It
    computes nothing. A total the couple stated, or one that is a price per
    guest times the minimum, is marked as such.
-2. `summary.summary_text` words it in Hebrew.
+2. `summary.summary_text` words it in Hebrew. The title of the file is
+   between two lines of stars; each section has a line of "=" under it.
+   The text the model chooses notes from has neither the stars nor notes.
 3. `summary_notes.choose_notes` sends that text to the model in one call
    with structured output. The model picks up to five things that cost
    money or are about to be due.
-4. `summary.write_summary` writes the file, with the notes first.
+4. `summary.write_summary` writes the file, with the notes after what is
+   left to pay and before the vendors.
 
 What the notes may be is enforced in code, not only in the prompt:
 
@@ -97,7 +100,7 @@ Known limits:
 
 - The number check does not see a real number put beside the wrong
   vendor, or a number written in words. A note is a pointer; the figures
-  below it come from code.
+  around it come from code.
 - The file shows the day it was written. It does not change when a
   contract is added; the couple asks for a new one.
 - The model is not told how close a date is. It gets today's date and the
@@ -119,10 +122,11 @@ in Hebrew:
   answer, one small line has the tool that was called and
   `Answer.name_fixes`, like the `[tool]` line in main.py.
 - A button that runs `write_wedding_summary` directly, with no question to
-  the model about which tool to use. It shows the notes the tool returns,
-  the summary itself, a button to download the file, and its path in a
-  small line at the end. The summary is worded again by `summary_text`,
-  without the notes, and not read from the file.
+  the model about which tool to use. It shows the summary,
+  a button to download the file, and its path in a small line at the end.
+  The text is worded again by `summary_text` with the notes the tool
+  returned, and not read from the file, so the page and the file show the
+  same text with the notes in the same place.
 
 It computes nothing and reads nothing out of texts made for people: what
 it shows comes back from the functions as data. If no answer comes back,

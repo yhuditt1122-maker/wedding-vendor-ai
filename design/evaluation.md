@@ -191,8 +191,9 @@ was saved before `vendor_type` existed.
 
 ## The summary file
 
-`source/evaluate_summary.py` uses no API. Seven cases check the file against
-the code it comes from: every vendor with its figures, the budget against
+`source/evaluate_summary.py` uses no API. Eight cases check the file: the
+order of its sections and its title, and, against the code it comes from,
+every vendor with its figures, the budget against
 `budget_status`, both kinds of conflict, what is left to pay against
 `list_unpaid_payments`, a wedding over its budget, an empty one, and
 a due term with no date.
@@ -215,7 +216,8 @@ total answered directly, an ambiguous answer that leads to a clarifying
 question, the question cap, a similar stored vendor confirmed and
 declined, a name changed after that question, edits in the two boxes, and
 a call to the model that fails. One more case sets the total budget: from
-nothing, over a stored one, and with amounts that are refused.
+nothing, over a stored one, and with amounts that are refused;
+another checks that the page shows the text of the summary file.
 
 ```
 python -m source.evaluate_app
@@ -614,3 +616,19 @@ sentence means, and no deterministic check of ours catches that: the
 numbers, the ₪ strings and the script are all right. Case 8 now
 requires the word "ביטול", which catches the first one only. That is
 why the run prints every answer in full, and a person reads them.
+
+## A marked title that made the notes copy
+
+30 December 2026. The title of the summary file was put between two lines
+of stars. The model chooses its notes from the same text, and on the page
+the notes were now whole lines copied from the sections above them. Notes
+were asked for 15 times each way, over two weddings:
+
+| Title in the text the model reads | Notes that copy a line |
+| --- | --- |
+| Plain | 0 of 138 |
+| Between lines of stars | 44 of 137 |
+
+No instruction had changed. So the title is marked only in what the couple
+sees, and the model reads the text it read before, character for
+character. `evaluate_summary` checks that its title is plain.

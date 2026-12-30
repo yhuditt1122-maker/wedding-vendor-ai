@@ -41,6 +41,8 @@ CSS = """
 .small-line { direction: ltr; text-align: left; opacity: 0.7; }
 .small-line p { font-size: 0.8em; font-family: monospace; }
 .summary h1 { font-size: 1.2em; }
+/* The title of the file: the lines of stars around it are drawn as rules. */
+.summary hr:first-child + p { font-size: 1.6em; font-weight: bold; text-align: center; }
 .asks { border: 2px solid #f97316; border-radius: 8px; padding: 12px; }
 .conflicts { border: 2px solid #dc2626; border-radius: 8px; padding: 12px; background: #dc26261a; }
 /* Gradio puts the class on two nested elements. */
@@ -253,20 +255,18 @@ def ask(question: str) -> tuple[str, str]:
 
 
 def create_summary() -> tuple:
-    """Write the summary file and show it: the notes, the summary itself, a
-    button to download the file, and its path."""
+    """Write the summary file and show it: its text, a button to download
+    it, and its path."""
     try:
         result = write_wedding_summary(WEDDING_FILE)
     except OSError as error:
         print(f"No summary: {error}")
         message = "לא הצלחנו לכתוב את קובץ הסיכום. אם הוא פתוח בתוכנה אחרת, סגרו אותו ונסו שוב."
-        return message, "", gr.DownloadButton(visible=False), ""
+        return message, gr.DownloadButton(visible=False), ""
     print(f"[tool] write_wedding_summary() | name fixes: {result['name_fixes']}")
-    notes = "\n".join(f"- {note}" for note in result["notes"]) or "אין הערות."
-    # The same text as in the file, without the notes: they are shown above it.
-    text = summary_text(build_summary(load_wedding(WEDDING_FILE)))
-    return (f"**הערות:**\n\n{notes}", text,
-            gr.DownloadButton(value=result["file"], visible=True), f"`{result['file']}`")
+    # The same text as in the file, with the notes in the same place.
+    text = summary_text(build_summary(load_wedding(WEDDING_FILE)), result["notes"])
+    return (text, gr.DownloadButton(value=result["file"], visible=True), f"`{result['file']}`")
 
 
 # Gradio serves a download from a copy in the temporary folder. The copies are
@@ -380,12 +380,11 @@ with gr.Blocks(title="ספקי החתונה", analytics_enabled=False, delete_ca
     gr.Markdown("## קובץ סיכום", rtl=True)
     summary_button = gr.Button("צור סיכום")
     download_button = gr.DownloadButton("הורד את הסיכום", visible=False)
-    notes_shown = gr.Markdown(rtl=True)
     # The file is plain text, and its headings and lists are also Markdown.
     summary_shown = gr.Markdown(rtl=True, line_breaks=True, elem_classes="summary")
     path_line = gr.Markdown(elem_classes="small-line")
     summary_button.click(create_summary,
-                         outputs=[notes_shown, summary_shown, download_button, path_line])
+                         outputs=[summary_shown, download_button, path_line])
 
 
 if __name__ == "__main__":

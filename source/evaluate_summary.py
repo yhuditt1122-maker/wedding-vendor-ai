@@ -24,7 +24,7 @@ from source.budget_tools import NOTES_UNAVAILABLE, list_unpaid_payments, write_w
 from source.display import shekels
 from source.models import ContractTerms, CountDeadlineConflict, Payment, VendorRecord, Wedding
 from source.storage import save_wedding
-from source.summary import build_summary, write_summary
+from source.summary import build_summary, summary_text, write_summary
 
 HALL, CATERER, PHOTOGRAPHER, DJ = "גן האלה", "מטעמי רון", "סטודיו גל", "די ג'יי עידו"
 
@@ -63,6 +63,20 @@ def section(text: str, title: str) -> str:
 
 def vendor_block(text: str, name: str) -> str:
     return section(text, "הספקים").split(f"* {name}\n", 1)[1].split("\n\n", 1)[0]
+
+
+def order_and_title() -> list[tuple]:
+    summary = build_summary(WEDDING)
+    headings = lambda text: re.findall(r"\n\n([^\n]+)\n=+\n", text)
+    before, after = ["תמונת התקציב", "התנגשויות בין חוזים", "מה נשאר לשלם, לפי ספק"], ["הספקים"]
+    text = summary_text(summary, ["הערה"])
+    title = text.split("\n")[:3]
+    return [
+        ("the notes come after what is left to pay, before the vendors", headings(text), before + ["שימו לב"] + after),
+        ("with no notes yet, no section for them", headings(summary_text(summary)), before + after),
+        ("the model gets a plain title", summary_text(summary).split("\n")[0], "סיכום החתונה"),
+        ("the title is between two lines of stars", title, ["*" * 40, "סיכום החתונה", "*" * 40]),
+    ]
 
 
 def every_vendor() -> list[tuple]:
@@ -239,6 +253,7 @@ def due_rule_is_shown() -> list[tuple]:
 # Each case returns (check, got, expected) tuples.
 CASES = [
     ("four vendors, one with no amount: every vendor is there", every_vendor),
+    ("the order of the sections, and the title", order_and_title),
     ("the figures match budget_status", budget_matches),
     ("the conflicts are there", conflicts_shown),
     ("unpaid matches the model's tool", unpaid_matches_the_tool),

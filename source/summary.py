@@ -88,6 +88,10 @@ def _days_before(days: int) -> str:
     return f"{days} {'ימים' if days <= 10 else 'יום'} לפני האירוע"
 
 
+# Above and below the title of the file. A section has one line of "=" under it.
+TITLE_RULE = "*" * 40
+
+
 def _heading(title: str) -> list[str]:
     return ["", title, "=" * len(title)]
 
@@ -151,21 +155,23 @@ def summary_text(
     notes: Optional[list[str]] = None,
     written_on: Optional[date] = None,
 ) -> str:
-    """The summary in Hebrew: notes, budget, conflicts, what is unpaid, vendors.
+    """The summary in Hebrew: budget, conflicts, what is unpaid, notes, vendors.
 
-    With notes None there is no notes section: that is the text the notes
-    are chosen from.
+    With notes None there is no notes section and the title is not marked:
+    that is the text the notes are chosen from. With the title marked, the
+    model copied whole lines into its notes (see design/evaluation.md).
     """
     day = israeli_date((written_on or date.today()).isoformat())
-    lines = ["סיכום החתונה", f"נכתב בתאריך {day}"]
-    if notes is not None:
-        lines += _heading("שימו לב")
-        lines += [f"- {note}" for note in notes] or ["אין הערות."]
+    title = ["סיכום החתונה"] if notes is None else [TITLE_RULE, "סיכום החתונה", TITLE_RULE]
+    lines = [*title, f"נכתב בתאריך {day}"]
     lines += _heading("תמונת התקציב") + _budget_lines(summary.budget)
     lines += _heading("התנגשויות בין חוזים")
     lines += [conflict_line(c) for c in summary.conflicts] or ["לא נמצאו התנגשויות."]
     lines += _heading("מה נשאר לשלם, לפי ספק")
     lines += [_unpaid_line(v) for v in summary.unpaid] or ["אין תשלומים פתוחים."]
+    if notes is not None:
+        lines += _heading("שימו לב")
+        lines += [f"- {note}" for note in notes] or ["אין הערות."]
     lines += _heading("הספקים")
     for vendor in summary.vendors:
         lines += _vendor_lines(vendor)
