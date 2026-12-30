@@ -22,6 +22,10 @@ reached, the amount stays unknown and the vendor is listed as not
 counted. An amount the couple gives is recorded as coming from the
 couple, not the contract, and the output says so.
 
+The scenario runs in the terminal and on the web page. Both use the same
+bounded loop, `AmountChat` in source/contract_parser.py, so the first
+question, the clarifying question and the cap are the same in both.
+
 Contract: "DJ Noam, music for the evening. Price to be agreed."
 
 | Case | Chat | Result |

@@ -109,7 +109,8 @@ def _budget_lines(budget: BudgetStatus) -> list[str]:
     return lines
 
 
-def _conflict_line(conflict: Union[CapacityConflict, CountDeadlineConflict]) -> str:
+def conflict_line(conflict: Union[CapacityConflict, CountDeadlineConflict]) -> str:
+    """One conflict in Hebrew, for the summary file and the page."""
     if isinstance(conflict, CountDeadlineConflict):
         return (f"- {conflict.early_vendor_name}: מספר אורחים סופי "
                 f"{_days_before(conflict.early_days_before)}. "
@@ -162,7 +163,7 @@ def summary_text(
         lines += [f"- {note}" for note in notes] or ["אין הערות."]
     lines += _heading("תמונת התקציב") + _budget_lines(summary.budget)
     lines += _heading("התנגשויות בין חוזים")
-    lines += [_conflict_line(c) for c in summary.conflicts] or ["לא נמצאו התנגשויות."]
+    lines += [conflict_line(c) for c in summary.conflicts] or ["לא נמצאו התנגשויות."]
     lines += _heading("מה נשאר לשלם, לפי ספק")
     lines += [_unpaid_line(v) for v in summary.unpaid] or ["אין תשלומים פתוחים."]
     lines += _heading("הספקים")

@@ -3,7 +3,7 @@
 | Module | Responsibility | Status |
 | --- | --- | --- |
 | source/main.py | The terminal interface the couple uses, and the wording of what it prints | exists |
-| app.py | The web page (Gradio): the budget, a free question and the summary file. Only calls the existing code; no entering a contract | exists |
+| app.py | The web page (Gradio): the budget, entering a contract, a free question and the summary file. Only calls the existing code | exists |
 | source/models.py | Shared types: ContractTerms, VendorType, BudgetStatus, CapacityConflict, CountDeadlineConflict, Payment, VendorRecord, Wedding, VendorSummary, WeddingSummary | exists |
 | source/contract_parser.py | Calls the model: extracts a contract's terms as typed values, and runs the short chat that asks the couple for a missing total | exists |
 | source/budget_engine.py | All budget arithmetic. Ordinary code, no AI | exists |
@@ -109,6 +109,7 @@ app.py, at the project root, is a second way in beside main.py. It shows,
 in Hebrew:
 
 - The figures of `budget_status`, read again on every visit.
+- A box for a contract. See "Entering a contract on the page" below.
 - A box for a free question, answered by `answer_question`. Under the
   answer, one small line has the tool that was called and
   `Answer.name_fixes`, like the `[tool]` line in main.py.
@@ -124,13 +125,44 @@ or the summary file cannot be written, it says so and keeps working.
 
 Known limits:
 
-- A contract cannot be entered there, only in the terminal, and the page
-  says so. The chat about a missing total waits for the couple's reply
-  through terminal input, in the middle of a function call; a page gets
-  each reply as a new request.
+- The total budget cannot be set there, only in the terminal.
+- If the vendor is saved while the chat about its total is still open,
+  the chat ends and the total is stored as it stands in its box; an empty
+  box is an unknown amount.
 - There is no login, so the page is served to this computer only
   (127.0.0.1). Nothing is kept between visitors, and Gradio's usage
   reports and its run history in the browser are turned off.
+
+### Entering a contract on the page
+
+The chat about a missing total is one bounded loop with two interfaces.
+`contract_parser.AmountChat` holds its state, the messages and the number
+of questions asked, and its rules: a first question is always asked, and
+there are at most `MAX_QUESTIONS`. `first_step` gives the first question
+and `next_step` takes a reply and gives another question, a total, or
+"unknown". In the terminal, `ask_couple_for_total` loops over these steps
+and waits for input between them. On the page each reply is a new
+request, so every click runs one step and returns.
+
+1. `start_draft` extracts the terms. If they give no amount, by the same
+   rule as in the terminal, it opens the chat at once.
+2. `reply_step` gives the chat one reply. A total that comes out is stored
+   with `total_amount_source` "couple". If the call to the model fails,
+   the same reply can be sent again.
+3. The name and the total can be edited; the other terms are only shown.
+   A total the couple changed is theirs too, not the contract's.
+4. `save_step` first calls `storage.similar_vendor_name`, the match
+   `upsert_vendor` uses. If a stored vendor is similar, nothing is saved
+   and the page asks yes or no. The answer reaches `upsert_vendor` through
+   `confirm_same_vendor`, and holds only for the name it was asked about:
+   if the name was changed since, it is checked again.
+5. After saving, the budget is refreshed and the conflicts of
+   `find_conflicts` are shown in a red box, worded by
+   `summary.conflict_line` as in the summary file.
+
+Between the clicks a `Draft` is kept in `gr.State`, apart for each
+visitor, and never in a global variable. Nothing is in
+data/wedding.json until the vendor is saved.
 
 ## Stored data
 
