@@ -1,6 +1,7 @@
 """The couple's summary file (design/scenarios.md, scenario 5). Ordinary code, no AI.
 
-build_summary gathers the data and write_summary words it in Hebrew.
+build_summary gathers the data and write_summary words it in Hebrew. The
+notes come from summary_notes.py and are only placed here.
 Nothing is computed here: every amount comes from budget_engine.py and
 every conflict from conflicts.py.
 """
@@ -100,7 +101,7 @@ def _budget_lines(budget: BudgetStatus) -> list[str]:
     elif budget.remaining_budget is not None:
         lines.append(f"יתרה בתקציב: {shekels(budget.remaining_budget)}")
     if budget.unknown_amount_vendors:
-        lines.append("שימו לב: הסכום של הספקים הבאים לא ידוע, ולכן הוא לא נכלל "
+        lines.append("הסכום של הספקים הבאים לא ידוע, ולכן הוא לא נכלל "
                      "בהתחייבויות, בנשאר לשלם וביחס לתקציב: "
                      + ", ".join(budget.unknown_amount_vendors)
                      + ". מה ששולם להם כן נכלל בשולם עד כה.")
@@ -142,10 +143,21 @@ def _vendor_lines(vendor: VendorSummary) -> list[str]:
     ]
 
 
-def summary_text(summary: WeddingSummary, written_on: Optional[date] = None) -> str:
-    """The summary in Hebrew: budget, conflicts, what is unpaid, vendors."""
+def summary_text(
+    summary: WeddingSummary,
+    notes: Optional[list[str]] = None,
+    written_on: Optional[date] = None,
+) -> str:
+    """The summary in Hebrew: notes, budget, conflicts, what is unpaid, vendors.
+
+    With notes None there is no notes section: that is the text the notes
+    are chosen from.
+    """
     day = israeli_date((written_on or date.today()).isoformat())
     lines = ["סיכום החתונה", f"נכתב בתאריך {day}"]
+    if notes is not None:
+        lines += _heading("שימו לב")
+        lines += [f"- {note}" for note in notes] or ["אין הערות."]
     lines += _heading("תמונת התקציב") + _budget_lines(summary.budget)
     lines += _heading("התנגשויות בין חוזים")
     lines += [_conflict_line(c) for c in summary.conflicts] or ["לא נמצאו התנגשויות."]
@@ -159,8 +171,12 @@ def summary_text(summary: WeddingSummary, written_on: Optional[date] = None) -> 
     return "\n".join(lines) + "\n"
 
 
-def write_summary(summary: WeddingSummary, path: Path = SUMMARY_FILE) -> Path:
+def write_summary(
+    summary: WeddingSummary,
+    path: Path = SUMMARY_FILE,
+    notes: Optional[list[str]] = None,
+) -> Path:
     """Write the summary file, replacing the previous one; return its path."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(summary_text(summary), encoding="utf-8")
+    path.write_text(summary_text(summary, notes), encoding="utf-8")
     return path

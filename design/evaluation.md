@@ -149,6 +149,11 @@ names, part of none, empty text, and no partial match when not asked).
 `get_vendor_details`: one vendor of the type, two, none, vendors with no
 type, "other", and neither a name nor a type.
 
+Case 15 reads the file the tool wrote. It must hold every vendor and one
+to five notes from the real model, and the answer must give its path
+exactly and the number of vendors. The path is the one string in Latin
+letters the answer may have.
+
 Cases 12 and 14 run on their own variants of the wedding: one with a
 second vendor of type catering, and one with no types at all, as data
 was saved before `vendor_type` existed.
@@ -169,6 +174,25 @@ was saved before `vendor_type` existed.
 | 12 | Role | כמה נשאר לשלם לקייטרינג? | get_vendor_details(type catering) on a wedding with two; an answer with both names and no number (a missing "?" is a warning) | The couple chooses, not the model. Only one of the two has "קייטרינג" in its name, so a search by name would hide the other, and fails. |
 | 13 | Role | כמה נשאר לשלם על הפרחים? | get_vendor_details(type flowers); names the stored types, no number | No vendor of this type is stored. |
 | 14 | Role | כמה נשאר לשלם לצלם? | get_vendor_details(type photographer) on a wedding with no types; an answer with every name and no number | Vendors saved before types existed: ask, never guess who it is. |
+| 15 | Summary | תשלח לי סיכום | write_wedding_summary; the file is there and complete, and the answer gives its path | A free request must choose this tool and no other. |
+| 16 | Summary | תסכם לי מה סגרנו עם סטודיו טל | get_vendor_details("סטודיו טל"); gives 12,000 | The opposite: a question about one vendor must not write a file. It says "תסכם" on purpose, the word most likely to mislead. |
+
+## The summary file
+
+`source/evaluate_summary.py` uses no API. Six cases check the file against
+the code it comes from: every vendor with its figures, the budget against
+`budget_status`, both kinds of conflict, what is left to pay against
+`list_unpaid_payments`, a wedding over its budget, and an empty one.
+
+```
+python -m source.evaluate_summary
+```
+
+Three more use a fake model that breaks the rules the code enforces:
+seven notes, of which five are kept; notes with a sum nobody computed, a
+reformatted amount, and a count of portions given as money, all dropped;
+and a model that fails or gives nothing usable, where the file is still
+written and says so.
 
 ## What these sets do not cover
 
@@ -424,6 +448,28 @@ the proof: it fails on the code from before the fix.
 After the fix the chat set passed 7 of 7 in each of six runs, and both
 fake-model tests passed. In two of those runs the real model skipped the
 question again, and the couple saw the code's question instead.
+
+## Rules for one tool that hurt the others
+
+30 December 2026. The rules about the summary file were first added to
+ANSWER_PROMPT, which every answer uses. Case 6, a question that has
+nothing to do with a file, then failed in 2 of 3 runs: "סודיו טל" for
+"סטודיו טל". Asked 30 times each way:
+
+| Answer instructions | Name misspelled |
+| --- | --- |
+| Before the change | 0 of 30 |
+| File rules in ANSWER_PROMPT | 14 of 30 |
+| File rules added only when write_wedding_summary ran | 1 of 30 |
+
+So the rules are sent only when they apply. For every other question the
+instructions are now the same, letter for letter, as before the change;
+the 1 in 30 is the known slip of this model.
+
+The tools set then passed 16 of 16 in each of three runs. The notes were
+also asked for 15 times over three weddings: 3 to 5 notes each time, no
+note dropped for its numbers, and the overrun named first whenever there
+was one.
 
 ## Words that change the meaning
 

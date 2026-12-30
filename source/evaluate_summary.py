@@ -2,8 +2,9 @@
 
 Run from the project root:  python -m source.evaluate_summary
 
-No model is called and no API key is needed. Every case writes its own
-temporary file, never the couple's data. The file of the first case is
+No model is called and no API key is needed: the notes are tested with a
+fake model that breaks the rules the code enforces. Every case writes its
+own temporary file, never the couple's data. The file of the first case is
 printed, because whether it reads well is for a person to judge.
 """
 
@@ -11,9 +12,13 @@ import re
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
+from openai import OpenAIError
+
+from source import summary_notes
 from source.budget_engine import budget_status
-from source.budget_tools import list_unpaid_payments
+from source.budget_tools import NOTES_UNAVAILABLE, list_unpaid_payments, write_wedding_summary
 from source.display import shekels
 from source.models import ContractTerms, CountDeadlineConflict, Payment, VendorRecord, Wedding
 from source.storage import save_wedding
@@ -138,6 +143,68 @@ def nothing_saved() -> list[tuple]:
                                         "אין תשלומים פתוחים", "עדיין לא נשמרו ספקים")], [True] * 4)]
 
 
+def tool_with_fake_model(answer, wedding: Wedding = WEDDING) -> tuple[list[str], int, dict]:
+    """Run write_wedding_summary with a model that returns `answer`: a list
+    of notes, None for no structured output, or an error to raise. Returns
+    the lines under the notes heading, how many calls were made, and the
+    tool's result."""
+    calls = []
+
+    def parse(**kwargs):
+        calls.append(kwargs)
+        if isinstance(answer, Exception):
+            raise answer
+        parsed = None if answer is None else summary_notes.SummaryNotes(notes=answer)
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(parsed=parsed))])
+
+    fake = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(parse=parse)))
+    real_openai = summary_notes.OpenAI
+    summary_notes.OpenAI = lambda: fake
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "wedding.json"
+            save_wedding(wedding, path)
+            result = write_wedding_summary(path)
+            text = Path(result["file"]).read_text(encoding="utf-8")
+    finally:
+        summary_notes.OpenAI = real_openai
+    return section(text, "שימו לב").split("\n"), len(calls), result
+
+
+def notes_are_capped() -> list[tuple]:
+    words = ["ראשונה", "שנייה", "שלישית", "רביעית", "חמישית", "שישית", "שביעית"]
+    lines, calls, result = tool_with_fake_model([f"הערה {w}" for w in words])
+    return [
+        ("seven notes, the first five kept", lines, [f"- הערה {w}" for w in words[:5]]),
+        ("one call to the model", calls, 1),
+        ("the tool returns the file and the vendor count",
+         (Path(result["file"]).name, result["vendor_count"]), ("summary.txt", 4)),
+    ]
+
+
+def invented_numbers_are_dropped() -> list[tuple]:
+    good = "המנות העודפות של מטעמי רון עולות 8,000 ₪."
+    lines, _, _ = tool_with_fake_model([
+        "לשני הספקים יחד נשאר לשלם 57,500 ₪.",  # a sum nobody computed
+        good,
+        "חסרים 40 ₪.",  # 40 is in the summary, but as portions
+        "נשאר לשלם לגן האלה 18000 ₪.",  # reformatted
+    ])
+    return [("only the note that copies its numbers is kept", lines, [f"- {good}"])]
+
+
+def notes_fail() -> list[tuple]:
+    unavailable = [f"- {NOTES_UNAVAILABLE}"]
+    return [
+        ("the API fails: the file is written and says so",
+         tool_with_fake_model(OpenAIError("no connection"))[0], unavailable),
+        ("no structured output", tool_with_fake_model(None)[0], unavailable),
+        ("every note is dropped", tool_with_fake_model(["חסרים 123 ₪."])[0], unavailable),
+        ("the model has nothing to say", tool_with_fake_model([])[0], ["אין הערות."]),
+        ("no vendors: the model is not called", tool_with_fake_model(["הערה"], Wedding())[:2], (["אין הערות."], 0)),
+    ]
+
+
 # Each case returns (check, got, expected) tuples.
 CASES = [
     ("four vendors, one with no amount: every vendor is there", every_vendor),
@@ -146,6 +213,9 @@ CASES = [
     ("unpaid matches the model's tool", unpaid_matches_the_tool),
     ("over budget", over_budget),
     ("an empty wedding", nothing_saved),
+    ("a model that writes seven notes", notes_are_capped),
+    ("a model that writes numbers of its own", invented_numbers_are_dropped),
+    ("a model that gives no usable notes", notes_fail),
 ]
 
 

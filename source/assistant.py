@@ -17,7 +17,12 @@ from typing import NamedTuple
 from dotenv import load_dotenv
 from openai import OpenAI
 
-from source.budget_tools import get_budget_status, get_vendor_details, list_unpaid_payments
+from source.budget_tools import (
+    get_budget_status,
+    get_vendor_details,
+    list_unpaid_payments,
+    write_wedding_summary,
+)
 from source.contract_parser import MODEL
 from source.display import TYPE_IN_HEBREW
 from source.storage import WEDDING_FILE
@@ -36,7 +41,8 @@ log = logging.getLogger(__name__)
 CHOOSE_PROMPT = """You choose the one tool that answers a couple's
 question about their wedding vendors, payments and budget. Call it with
 the vendor name as the couple wrote it, or with the vendor type when they
-named only a role ("the photographer"). If the question is about none of
+named only a role ("the photographer"). A request for a summary of the
+whole wedding is also yours: call write_wedding_summary. If the question is about none of
 these, call get_budget_status: a tool must be called, and the answer will
 say the question is out of scope."""
 
@@ -81,6 +87,15 @@ tool that ordinary code already ran. The facts come only from that result.
   say in one sentence that you can only help with those, and use nothing
   from the result.
 - Be short: a few sentences."""
+
+# Added to ANSWER_PROMPT only when write_wedding_summary ran. Kept in
+# ANSWER_PROMPT itself, these lines made the model misspell a vendor's name
+# in answers that have nothing to do with a file (design/evaluation.md).
+SUMMARY_FILE_RULE = """
+- The summary was written to the file in the "file" field. Say so, give
+  the path exactly as written, in its Latin letters, and say how many
+  vendors are in it. Nothing was sent to anyone. Do not describe what is
+  in the file."""
 
 TOOLS = [
     {
@@ -165,6 +180,27 @@ TOOLS = [
             "strict": True,
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "write_wedding_summary",
+            "description": (
+                "Writes a summary file of the whole wedding (every vendor, the "
+                "budget, conflicts between contracts, what is left to pay) and "
+                "returns its path and the number of vendors. Only when the couple "
+                "asks for a summary, a report or a file of everything. Not for a "
+                "question about one vendor, even if they ask to sum it up: that is "
+                "get_vendor_details."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": False,
+            },
+            "strict": True,
+        },
+    },
 ]
 
 
@@ -195,6 +231,7 @@ def answer_question(question: str, path: Path = WEDDING_FILE) -> Answer:
         "get_budget_status": partial(get_budget_status, path=path),
         "get_vendor_details": partial(get_vendor_details, path=path),
         "list_unpaid_payments": partial(list_unpaid_payments, path=path),
+        "write_wedding_summary": partial(write_wedding_summary, path=path),
     }
     client = OpenAI()
 
@@ -223,10 +260,13 @@ def answer_question(question: str, path: Path = WEDDING_FILE) -> Answer:
     # model to decide what to do next, and Gemini then calls another tool
     # with a vendor it picked itself, ignoring tool_choice="none". With no
     # tools and no tool calls in the conversation, it can only answer.
+    answer_prompt = ANSWER_PROMPT
+    if any(c.name == "write_wedding_summary" for c in tool_calls):
+        answer_prompt += SUMMARY_FILE_RULE
     final = client.chat.completions.create(
         model=MODEL,
         messages=[
-            {"role": "system", "content": ANSWER_PROMPT},
+            {"role": "system", "content": answer_prompt},
             {"role": "user", "content": f"The couple's question: {question}\n\n"
                                         + "\n\n".join(
                 f"Result of {c.name}({json.dumps(c.args, ensure_ascii=False)}):\n{c.result}"

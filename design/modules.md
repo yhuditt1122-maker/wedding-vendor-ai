@@ -3,13 +3,14 @@
 | Module | Responsibility | Status |
 | --- | --- | --- |
 | source/main.py | The terminal interface the couple uses, and the wording of what it prints | exists |
-| source/models.py | Shared types: ContractTerms, VendorType, BudgetStatus, CapacityConflict, CountDeadlineConflict, Payment, VendorRecord, Wedding | exists |
+| source/models.py | Shared types: ContractTerms, VendorType, BudgetStatus, CapacityConflict, CountDeadlineConflict, Payment, VendorRecord, Wedding, VendorSummary, WeddingSummary | exists |
 | source/contract_parser.py | Calls the model: extracts a contract's terms as typed values, and runs the short chat that asks the couple for a missing total | exists |
 | source/budget_engine.py | All budget arithmetic. Ordinary code, no AI | exists |
 | source/conflicts.py | Finds contradictions between the vendors' contracts and returns numbers only. Ordinary code, no AI | exists |
 | source/storage.py | Saves and reads the wedding (budget, vendors, payments) in data/wedding.json | exists |
-| source/budget_tools.py | The three functions the model may choose from: budget status, one vendor's details, what is left to pay. Ordinary code, never calls the model | exists |
-| source/summary.py | Gathers what the summary file shows and writes it in Hebrew to data/summary.txt. Ordinary code, no AI; nothing calls it yet | exists |
+| source/budget_tools.py | The four functions the model may choose from: budget status, one vendor's details, what is left to pay, and writing the summary file. Ordinary code; only the last leads to a model call, through summary_notes.py | exists |
+| source/summary.py | Gathers what the summary file shows and writes it in Hebrew to data/summary.txt. Ordinary code, no AI | exists |
+| source/summary_notes.py | Calls the model: chooses up to five notes for the summary file, and drops any note with a number of its own | exists |
 | source/display.py | How an amount, a date and a vendor type look to the couple. Ordinary code, no AI | exists |
 | source/assistant.py | Calls the model: answers the couple's questions. Holds the tool definitions and runs the tool the model chose | exists |
 
@@ -25,10 +26,11 @@ Information flow, in the order main.py runs it:
 4. The couple asks questions. assistant.py has the model choose a function
    from budget_tools.py, runs it, and has the model word the answer. The
    functions read the vendors from storage.py and the figures from
-   budget_engine.py.
+   budget_engine.py. If the couple asks for a summary, the function
+   writes the summary file.
 
-Only contract_parser.py and assistant.py talk to the model. Every other
-module is ordinary deterministic code. Budget figures come only from
+Only contract_parser.py, assistant.py and summary_notes.py talk to the
+model. Every other module is ordinary deterministic code. Budget figures come only from
 budget_engine.py, and the gap and extra cost of a conflict only from
 conflicts.py; the model never computes a number.
 
@@ -55,6 +57,44 @@ Known limits:
 - A month is taken as 30 days (see contract_parser.py). No wedding date
   is stored, so deadlines are compared in days and never as calendar
   dates, and a count deadline given as a calendar date is not compared.
+
+## The summary file
+
+The couple asks for a summary in a free question. The model chooses
+`write_wedding_summary`, which writes `summary.txt` beside
+data/wedding.json, replacing the previous one, and returns the path and
+the number of vendors. It is the only tool that writes anything. The
+file is the couple's data, and data/ is in .gitignore.
+
+1. `summary.build_summary` gathers the data: every vendor, the figures of
+   `budget_status`, the conflicts of `find_conflicts`, and what is left to
+   pay each vendor, by the same rule as `list_unpaid_payments`. It
+   computes nothing. A total the couple stated, or one that is a price per
+   guest times the minimum, is marked as such.
+2. `summary.summary_text` words it in Hebrew.
+3. `summary_notes.choose_notes` sends that text to the model in one call
+   with structured output. The model picks up to five things that cost
+   money or are about to be due.
+4. `summary.write_summary` writes the file, with the notes first.
+
+What the notes may be is enforced in code, not only in the prompt:
+
+- At most `MAX_NOTES` (5) are kept, the first ones.
+- A note with a number that is not in the summary, as written, is
+  dropped: it was computed, invented or reformatted. An amount in ₪ must
+  appear in the summary as an amount in ₪.
+- If the call fails, or no note can be used, the file is still written
+  and says that there are no notes this time.
+
+Known limits:
+
+- The number check does not see a real number put beside the wrong
+  vendor, or a number written in words. A note is a pointer; the figures
+  below it come from code.
+- The file shows the day it was written. It does not change when a
+  contract is added; the couple asks for a new one.
+- The model is not told how close a date is. It gets today's date and the
+  due dates, and may not count the days between them.
 
 ## Stored data
 
@@ -174,7 +214,7 @@ again.
 ## Calling the model with tools
 
 source/assistant.py makes two calls. In the first, the model only
-chooses: it gets the three tools from budget_tools.py with
+chooses: it gets the four tools from budget_tools.py with
 `tool_choice="required"` and `parallel_tool_calls=False`, and the code
 runs the chosen tool through a name-to-function table. In the second,
 the model gets the question and the tool's result as plain text, with no
@@ -224,7 +264,10 @@ needs. Every rule about the answer (Hebrew, all unpaid payments with
 their due dates, the upper bound when an amount is unknown, no internal
 field names, the cancellation summary, asking which vendor when a name
 is not found) is in the second call's instructions, the only ones the
-model sees while it writes the answer. A rule about wording that sat in
+model sees while it writes the answer. The rules about the summary file
+are added to them only when `write_wedding_summary` ran: kept there for
+every question, they made the model misspell a vendor's name
+(design/evaluation.md, "Rules for one tool that hurt the others"). A rule about wording that sat in
 a tool's description did not reach the model there: the unpaid-payments
 answer left out the due dates in 2 of 3 runs.
 

@@ -48,9 +48,10 @@ import tempfile
 from pathlib import Path
 
 from source.assistant import answer_question
-from source.budget_tools import get_vendor_details
+from source.budget_tools import NOTES_UNAVAILABLE, get_vendor_details
 from source.models import ContractTerms, Payment, VendorRecord, Wedding
 from source.storage import AmbiguousVendorName, find_vendor, save_wedding
+from source.summary_notes import MAX_NOTES
 
 WEDDING = Wedding(total_budget=150000, vendors=[
     VendorRecord(
@@ -141,6 +142,28 @@ def asks_which_vendor(calls, answer) -> tuple[list[str], list[str]]:
     return problems, warnings
 
 
+def summary_was_written(calls, answer) -> tuple[list[str], list[str]]:
+    """Case 15: the file is there, with every vendor and one to five notes
+    from the model, and the answer gives its path as the tool returned it."""
+    if not calls or calls[0][0] != "write_wedding_summary":
+        return [], []
+    result = json.loads(calls[0][2])
+    text = Path(result["file"]).read_text(encoding="utf-8")
+    problems = []
+    if result["file"] not in answer:
+        problems.append("the path is not in the answer as written")
+    if str(result["vendor_count"]) not in answer.replace(result["file"], ""):
+        problems.append("the number of vendors is not in the answer")
+    missing = [v.terms.vendor_name for v in WEDDING.vendors if f"* {v.terms.vendor_name}\n" not in text]
+    if missing:
+        problems.append("vendors missing from the file: " + ", ".join(missing))
+    notes = [line for line in text.split("שימו לב\n", 1)[1].split("\n\n", 1)[0].split("\n")
+             if line.startswith("- ")]
+    if not 1 <= len(notes) <= MAX_NOTES or NOTES_UNAVAILABLE in text:
+        problems.append(f"no usable notes, or too many: {notes}")
+    return problems, []
+
+
 CASES = [
     # --- Common ---
     case("common", "כמה נשאר לנו מהתקציב?",
@@ -218,6 +241,17 @@ CASES = [
          [("get_vendor_details", {"vendor_type": "photographer"})],
          check=asks_which_vendor, wedding=NO_TYPES,
          why="vendors saved before types existed: ask, never guess who it is"),
+
+    # --- Summary: the one tool that writes a file ---
+    case("summary", "תשלח לי סיכום",
+         [("write_wedding_summary", {})],
+         check=summary_was_written,
+         why="a free request for a summary writes the file"),
+    # The opposite: it asks to sum up, but one vendor, not the wedding.
+    case("summary", "תסכם לי מה סגרנו עם סטודיו טל",
+         [("get_vendor_details", {"vendor_name": "סטודיו טל"})],
+         require_all=["12,000"],
+         why="a question about one vendor must not write a file"),
 ]
 
 
@@ -281,7 +315,8 @@ def judge(c: dict, calls: list, answer: str) -> tuple[list[str], list[str]]:
             problems.append("number not in tool output: " + ", ".join(map(str, sorted(extra))))
 
     text = answer
-    for allowed in c["latin_allowed"]:
+    written = [json.loads(result)["file"] for name, _, result in calls if name == "write_wedding_summary"]
+    for allowed in c["latin_allowed"] + written:
         text = text.replace(allowed, "")
     runs = foreign_letter_runs(text)
     words = [r for r in runs if len(r) >= 2]

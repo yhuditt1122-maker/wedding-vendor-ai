@@ -1,4 +1,5 @@
-"""The functions the model may call. Ordinary code, no AI.
+"""The functions the model may call. Ordinary code, except for the notes
+write_wedding_summary asks summary_notes.py for.
 
 Each returns plain data (dicts and lists that json.dumps accepts), never
 sentences for the couple. Every number comes from budget_engine.py; every
@@ -12,6 +13,7 @@ budget_engine.py and main.py keep working with real numbers.
 """
 
 import dataclasses
+import logging
 from pathlib import Path
 from typing import Optional
 
@@ -19,6 +21,10 @@ from source.budget_engine import budget_status, vendor_left_to_pay
 from source.display import TYPE_IN_HEBREW, israeli_date, shekels
 from source.models import Payment
 from source.storage import WEDDING_FILE, AmbiguousVendorName, find_vendor, load_wedding
+from source.summary import SUMMARY_FILE, build_summary, summary_text, write_summary
+from source.summary_notes import NotesError, choose_notes
+
+log = logging.getLogger(__name__)
 
 BUDGET_AMOUNTS = ("committed", "paid", "left_to_pay", "total_budget", "remaining_budget", "overrun")
 
@@ -150,3 +156,27 @@ def list_unpaid_payments(path: Path = WEDDING_FILE) -> list[dict]:
             "next_due_date": israeli_date(record.terms.next_due_date),
         })
     return unpaid
+
+
+NOTES_UNAVAILABLE = "לא הצלחנו להכין הערות הפעם. שאר הסיכום מלא."
+
+
+def write_wedding_summary(path: Path = WEDDING_FILE) -> dict:
+    """Write the summary file beside the wedding file; return where it is
+    and how many vendors are in it.
+
+    The notes are an extra: if the model gives none that can be used, the
+    file is still written, and says so in their place.
+    """
+    summary = build_summary(load_wedding(path))
+    notes = []
+    if summary.vendors:  # with no vendors there is nothing to point out
+        try:
+            notes = choose_notes(summary_text(summary))
+        except NotesError as error:
+            log.warning("summary written without notes: %s", error)
+            notes = [NOTES_UNAVAILABLE]
+    written = write_summary(summary, path.with_name(SUMMARY_FILE.name), notes)
+    # Forward slashes: a backslash is doubled in JSON, and the model would
+    # copy it doubled.
+    return {"file": written.as_posix(), "vendor_count": len(summary.vendors)}
