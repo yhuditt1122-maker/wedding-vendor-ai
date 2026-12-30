@@ -41,8 +41,8 @@ model: the partial name matching in storage.find_vendor, and the search by
 type in budget_tools.get_vendor_details, which are ordinary code.
 
 The answers are judged after the code put misspelled vendor names right,
-as the couple reads them. How many it put right is counted at the end of
-the run, so the model's slips stay visible. check_name_fix() tests that
+as the couple reads them. How many it put right, in the answers and in the
+notes of the summary file, is counted at the end of the run, so the model's slips stay visible. check_name_fix() tests that
 code with a fake model.
 """
 

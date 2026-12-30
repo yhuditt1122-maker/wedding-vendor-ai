@@ -4,7 +4,9 @@ Run from the project root:  python -m source.evaluate_summary
 
 No model is called and no API key is needed: the notes are tested with a
 fake model that breaks the rules the code enforces. Every case writes its
-own temporary file, never the couple's data. The file of the first case is
+own temporary file, never the couple's data. The run ends with how many
+vendor names were put right in the notes; the rate with the real model
+is counted by evaluate_tools. The file of the first case is
 printed, because whether it reads well is for a person to judge.
 """
 
@@ -143,6 +145,9 @@ def nothing_saved() -> list[tuple]:
                                         "אין תשלומים פתוחים", "עדיין לא נשמרו ספקים")], [True] * 4)]
 
 
+NAME_FIXES = []  # one count for every run of the tool
+
+
 def tool_with_fake_model(answer, wedding: Wedding = WEDDING) -> tuple[list[str], int, dict]:
     """Run write_wedding_summary with a model that returns `answer`: a list
     of notes, None for no structured output, or an error to raise. Returns
@@ -165,6 +170,7 @@ def tool_with_fake_model(answer, wedding: Wedding = WEDDING) -> tuple[list[str],
             path = Path(folder) / "wedding.json"
             save_wedding(wedding, path)
             result = write_wedding_summary(path)
+            NAME_FIXES.append(result["name_fixes"])
             text = Path(result["file"]).read_text(encoding="utf-8")
     finally:
         summary_notes.OpenAI = real_openai
@@ -191,6 +197,18 @@ def invented_numbers_are_dropped() -> list[tuple]:
         "נשאר לשלם לגן האלה 18000 ₪.",  # reformatted
     ])
     return [("only the note that copies its numbers is kept", lines, [f"- {good}"])]
+
+
+def names_in_notes() -> list[tuple]:
+    right = [f"נשאר לשלם ל{HALL} 18,000 ₪.", f"הסכום של {DJ} לא ידוע."]
+    wrong, _, result = tool_with_fake_model(["סטודו גל כבר קיבל 11,000 ₪.", "מטעמי רון וגם מטעממי רון.", *right])
+    kept, _, kept_result = tool_with_fake_model(right)
+    return [
+        ("misspelled names are put right, the others stay", wrong,
+         [f"- {PHOTOGRAPHER} כבר קיבל 11,000 ₪.", f"- {CATERER} וגם {CATERER}.", *(f"- {n}" for n in right)]),
+        ("and counted", result["name_fixes"], 2),
+        ("right names stay as they are", (kept, kept_result["name_fixes"]), ([f"- {n}" for n in right], 0)),
+    ]
 
 
 def notes_fail() -> list[tuple]:
@@ -225,6 +243,7 @@ CASES = [
     ("a due term with no date", due_rule_is_shown),
     ("a model that writes seven notes", notes_are_capped),
     ("a model that writes numbers of its own", invented_numbers_are_dropped),
+    ("a model that misspells vendor names", names_in_notes),
     ("a model that gives no usable notes", notes_fail),
 ]
 
@@ -240,7 +259,9 @@ def main() -> int:
         print(f"{'FAIL' if wrong else 'PASS'}  {name}")
         for check, got, expected in wrong:
             print(f"      {check}\n        expected: {expected}\n        got:      {got}")
-    print(f"\n{passed} of {len(CASES)} cases passed.")
+    print(f"\nVendor names put right in the notes: {sum(NAME_FIXES)} "
+          f"in {len(NAME_FIXES)} files (fake model).")
+    print(f"{passed} of {len(CASES)} cases passed.")
     return 0 if passed == len(CASES) else 1
 
 

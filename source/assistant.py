@@ -218,7 +218,8 @@ class Answer(NamedTuple):
 
     tool_calls is for showing and checking the mechanism; it is not part
     of what the couple reads. name_fixes is how many misspelled vendor
-    names the code put right in text, so the rate can be measured.
+    names the code put right, in text and in the notes of a summary file
+    written for this question, so the rate can be measured.
     """
     text: str
     tool_calls: list[ToolCall]
@@ -251,9 +252,13 @@ def answer_question(question: str, path: Path = WEDDING_FILE) -> Answer:
         reasoning_effort=REASONING_EFFORT,  # not "none": the model rejects it
     )
     tool_calls = []
+    name_fixes = 0
     for call in response.choices[0].message.tool_calls or []:
         args = json.loads(call.function.arguments or "{}")
-        result = json.dumps(name2func[call.function.name](**args), ensure_ascii=False)
+        output = name2func[call.function.name](**args)
+        if call.function.name == "write_wedding_summary":
+            name_fixes += output.pop("name_fixes")  # for measuring, not for the model
+        result = json.dumps(output, ensure_ascii=False)
         log.info("tool %s args=%s result=%s", call.function.name, args, result)
         tool_calls.append(ToolCall(call.function.name, args, result))
     if not tool_calls:
@@ -284,7 +289,8 @@ def answer_question(question: str, path: Path = WEDDING_FILE) -> Answer:
         raise RuntimeError(f"The model returned no text (finish reason: {choice.finish_reason}).")
     # Only the answer's text: a name the model gave a tool stays as it was.
     names = [record.terms.vendor_name for record in load_wedding(path).vendors]
-    text, name_fixes = fix_vendor_names(choice.message.content, names)
+    text, fixes_in_text = fix_vendor_names(choice.message.content, names)
+    name_fixes += fixes_in_text
     if name_fixes:
         log.info("vendor names put right: %d", name_fixes)
     return Answer(text, tool_calls, name_fixes)

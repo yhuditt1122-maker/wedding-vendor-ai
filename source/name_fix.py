@@ -1,4 +1,5 @@
-"""Put a misspelled vendor name in an answer right. Ordinary code, no AI.
+"""Put right a misspelled vendor name in what the model wrote: an answer, or
+a note in the summary file. Ordinary code, no AI.
 
 The model sometimes writes "סודיו טל" for "סטודיו טל". This treats the
 symptom, not the cause, and only for vendor names: they are the only

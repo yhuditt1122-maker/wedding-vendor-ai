@@ -201,10 +201,10 @@ a due term with no date.
 python -m source.evaluate_summary
 ```
 
-Three more use a fake model that breaks the rules the code enforces:
+Four more use a fake model that breaks the rules the code enforces:
 seven notes, of which five are kept; notes with a sum nobody computed, a
 reformatted amount, and a count of portions given as money, all dropped;
-and a model that fails or gives nothing usable, where the file is still
+misspelled vendor names, put right and counted; and a model that fails or gives nothing usable, where the file is still
 written and says so.
 
 ## What these sets do not cover
@@ -520,8 +520,10 @@ section is what we did about it.
 ## Misspelled vendor names are put right in code
 
 30 December 2026. `name_fix.fix_vendor_names` runs on the text of every
-answer in `answer_question`, and on nothing else: the arguments the model
-gives a tool stay as they were.
+answer in `answer_question` and on every note in the summary file, and on
+nothing else: the arguments the model gives a tool stay as they were. The
+couple reads the notes as they read an answer, so they get the same
+function, the same rules and the same count.
 
 **This treats the symptom, not the cause.** The model still misspells the
 name as often as before; the couple no longer sees it. We do not know why
@@ -557,10 +559,24 @@ stored original to compare with. Other garbled or ill-chosen words, such
 as "מוקלט" or "לספקטור", stay. Nothing stored says what the word should
 have been, so code cannot recognise them; a person reading can.
 
-Also not put right, on purpose: a name with two wrong letters, a joined
-letter together with a wrong one ("לסודיו טל"), one word of a name used
-alone, and a name whose wrong word is shorter than four letters. The notes
-in the summary file do not go through this either.
+Known limit: a joined letter together with a wrong one, "לסודיו טל" for
+"לסטודיו טל", is not put right. That is two letters away from the stored
+name, and the rule is one.
+
+Also not put right, on purpose: a name with two wrong letters, one word of
+a name used alone, and a name whose wrong word is shorter than four
+letters.
+
+In the notes the slip is rare: 40 summary files over two weddings, 180
+notes from the real model, and none needed a fix. `evaluate_summary`
+prints how many names it put right, but its model is a fake one that
+misspells on purpose. The real rate is in the tools set, whose count
+includes the notes of the file case 15 writes.
+
+After the notes were added, the tools set passed 17, 17 and 16 of 17. The
+failure was case 8, with Arabic letters inside a Hebrew word: the known
+slip described above ("מקدان"), in an answer whose instructions and tool result
+this change did not touch.
 
 ## Words that change the meaning
 

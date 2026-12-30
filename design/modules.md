@@ -12,7 +12,7 @@
 | source/summary.py | Gathers what the summary file shows and writes it in Hebrew to data/summary.txt. Ordinary code, no AI | exists |
 | source/summary_notes.py | Calls the model: chooses up to five notes for the summary file, and drops any note with a number of its own | exists |
 | source/display.py | How an amount, a date and a vendor type look to the couple. Ordinary code, no AI | exists |
-| source/name_fix.py | Puts a misspelled vendor name in an answer right, by comparing it with the stored names. Ordinary code, no AI | exists |
+| source/name_fix.py | Puts right a misspelled vendor name in an answer or in a note of the summary file, by comparing it with the stored names. Ordinary code, no AI | exists |
 | source/assistant.py | Calls the model: answers the couple's questions. Holds the tool definitions and runs the tool the model chose | exists |
 
 Information flow, in the order main.py runs it:
@@ -84,6 +84,9 @@ What the notes may be is enforced in code, not only in the prompt:
 - A note with a number that is not in the summary, as written, is
   dropped: it was computed, invented or reformatted. An amount in ₪ must
   appear in the summary as an amount in ₪.
+- A misspelled vendor name is put right by name_fix.py, as in an answer,
+  and counted in the same `Answer.name_fixes`. The model that words the
+  answer does not see the count.
 - If the call fails, or no note can be used, the file is still written
   and says that there are no notes this time.
 

@@ -20,6 +20,7 @@ from typing import Optional
 from source.budget_engine import budget_status, vendor_left_to_pay
 from source.display import TYPE_IN_HEBREW, next_due, shekels
 from source.models import Payment
+from source.name_fix import fix_vendor_names
 from source.storage import WEDDING_FILE, AmbiguousVendorName, find_vendor, load_wedding
 from source.summary import SUMMARY_FILE, build_summary, summary_text, write_summary
 from source.summary_notes import NotesError, choose_notes
@@ -164,17 +165,28 @@ def write_wedding_summary(path: Path = WEDDING_FILE) -> dict:
     and how many vendors are in it.
 
     The notes are an extra: if the model gives none that can be used, the
-    file is still written, and says so in their place.
+    file is still written, and says so in their place. A misspelled vendor
+    name in a note is put right as in an answer; name_fixes counts them.
+    It is for measuring, and assistant.py takes it out of what the model sees.
     """
     summary = build_summary(load_wedding(path))
     notes = []
+    name_fixes = 0
     if summary.vendors:  # with no vendors there is nothing to point out
         try:
-            notes = choose_notes(summary_text(summary))
+            names = [vendor.name for vendor in summary.vendors]
+            for note in choose_notes(summary_text(summary)):
+                fixed, count = fix_vendor_names(note, names)
+                notes.append(fixed)
+                name_fixes += count
         except NotesError as error:
             log.warning("summary written without notes: %s", error)
             notes = [NOTES_UNAVAILABLE]
     written = write_summary(summary, path.with_name(SUMMARY_FILE.name), notes)
     # Forward slashes: a backslash is doubled in JSON, and the model would
     # copy it doubled.
-    return {"file": written.as_posix(), "vendor_count": len(summary.vendors)}
+    return {
+        "file": written.as_posix(),
+        "vendor_count": len(summary.vendors),
+        "name_fixes": name_fixes,
+    }
