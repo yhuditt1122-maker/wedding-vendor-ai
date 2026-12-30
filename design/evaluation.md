@@ -632,3 +632,33 @@ were asked for 15 times each way, over two weddings:
 No instruction had changed. So the title is marked only in what the couple
 sees, and the model reads the text it read before, character for
 character. `evaluate_summary` checks that its title is plain.
+
+## A number the model invented
+
+30 December 2026, in the tools set. Case 4 asks "חרגנו מהתקציב?". The tool
+returned "15,250 ₪" as the amount paid, and the answer said:
+
+> שולם מתוכו 15,000 ₪ (15,250 ₪)
+
+15,000 is not in the tool's result, in the question or in the stored
+wedding. It looks like 15,250 rounded, though the instructions say never
+to round and to copy amounts exactly as written.
+
+This is a new kind of fault among those recorded for this set. The others
+were garbled words or letters; this is a wrong number in an answer about
+money, and the couple cannot tell which of the two amounts is true.
+
+The set caught it, twice over: "₪ not copied: 15,000 ₪" and "number not in
+tool output: 15000". That is exactly what these two checks are for. They
+see only a number that is in neither the result nor the question: a real
+amount given the wrong meaning would pass. They also run only in the
+evaluation. `answer_question` does not check the numbers in an answer, so
+the couple would have seen this one.
+
+It happened once in the six runs of the set made for the change to the
+summary file. The last three passed 15, 16 and 17 of 17; the other two
+failures were case 8, the known Arabic letters inside "מקדמה". The change
+did not cause them: `budget_tools.py` does import `summary.py`, but only
+the summary tool uses it, and with a fake model in place of the real one,
+everything sent to the model was identical before and after the change in
+all 17 cases.
