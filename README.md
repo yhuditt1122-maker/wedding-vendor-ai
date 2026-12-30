@@ -15,5 +15,19 @@ project root:
 
     "C:\Users\user\AppData\Local\Programs\Thonny\python.exe" -m source.main
 
+There is also a web page, with the budget, a box for a free question and
+a button that writes the summary file:
+
+    "C:\Users\user\AppData\Local\Programs\Thonny\python.exe" app.py
+
+It prints an address, usually http://127.0.0.1:7860, to open in a browser
+on this computer; Ctrl+C stops it. A new contract cannot be entered there,
+only from the terminal.
+
+If installing the packages fails with CERTIFICATE_VERIFY_FAILED, have pip
+use the certificates Windows trusts:
+
+    "C:\Users\user\AppData\Local\Programs\Thonny\python.exe" -m pip install --use-feature=truststore -r requirements.txt
+
 The couple's budget and vendors are saved to `data/wedding.json`, which is kept out
 of git.
