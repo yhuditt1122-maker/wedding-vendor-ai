@@ -250,7 +250,7 @@ def ask(question: str) -> tuple[str, str]:
     calls = [f"[tool] {call.name}({json.dumps(call.args, ensure_ascii=False)})"
              for call in answer.tool_calls]
     line = (" ".join(calls) + f" | name fixes: {answer.name_fixes}"
-            f" | number rejections: {answer.number_rejections}")
+            f" | rejected answers: {answer.rejections}")
     print(line)
     return answer.text, f"`{line}`"
 

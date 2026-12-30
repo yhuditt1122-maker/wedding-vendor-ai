@@ -159,9 +159,9 @@ names, part of none, empty text, and no partial match when not asked).
 `get_vendor_details`: one vendor of the type, two, none, vendors with no
 type, "other", and neither a name nor a type. `check_name_fix()` tests,
 with a fake model, how a misspelled vendor name is put right.
-`check_number_check()` tests, also with no real model, which numbers count
-as invented and what happens then ("Invented numbers are stopped in
-code").
+`check_rejected_answers()` tests, also with no real model, which numbers
+count as invented, which answers are too long, and what happens then
+("Invented numbers are stopped in code", "An answer without an end").
 
 Case 15 reads the file the tool wrote. It must hold every vendor and one
 to five notes from the real model, and the answer must give its path
@@ -679,7 +679,7 @@ question is invented. Then:
    of the model is shown. The couple gets a short message and the figures
    the tool returned, worded by code (`plain_result`).
 
-`Answer.number_rejections` counts the answers thrown away: 0, 1 or 2.
+`Answer.rejections` counts the answers thrown away: 0, 1 or 2.
 
 A check that rejects right answers is worse than none, so values are
 compared and not strings, and it was measured on more than the set. The 17
@@ -699,7 +699,7 @@ right answer:
 
 There were 16 other questions in the first row and 20 after it; they were
 asked by hand and are not a set in the repository. What they taught is in
-`check_number_check()`.
+`check_rejected_answers()`.
 
 In these runs the model invented no number, so a real slip put right by
 the second try has not been seen yet; that path is tested with a fake
@@ -720,6 +720,39 @@ The three runs of the final code passed 17, 17 and 17 of 17. The three
 before them, with the check one version earlier, passed 17, 16 and 16:
 
 - Case 8, the known Arabic letters inside "מקדמה".
-- Case 14, a new fault: the model repeated "שאין ספק" without end, some
-  300,000 characters. No number was in it, so this check let it through,
-  and nothing in the code limits the length of an answer. Not fixed.
+- Case 14, a new fault: the model repeated "שאין ספק" without end. No
+  number was in it, so this check let it through. See the next section.
+
+## An answer without an end
+
+30 December 2026. Asked "כמה נשאר לשלם לצלם?" on the wedding with no
+types, the model once wrote "אין ספק שזה מבלבל, אך אין אצלנו ספק שאין ספק
+שאין ספק" and went on for 167,097 characters. The couple would have seen
+all of it.
+
+Now an answer longer than 5,000 characters (`MAX_ANSWER_LENGTH`) is treated
+exactly as one with an invented number: the same request once more, with no
+line added to the prompt, and then the tool's own figures. It is counted in
+the same `Answer.rejections`.
+
+The limit was chosen by measuring right answers:
+
+| Answers | Longest |
+| --- | --- |
+| Tools set, 166 answers | 394 characters |
+| A wedding with 20 vendors with long names, 30 answers | 2,262 characters |
+
+The longest one lists every debt with its date, so it grows with the number
+of vendors. 5,000 is more than twice that, enough for some 40 such vendors.
+A lower limit could cut off a right list; a higher one would only show more
+of a broken answer. For a wedding with many more vendors it would have to
+grow.
+
+After the change: 17, 17 and 17 of 17 in the tools set, and no answer was
+rejected there, in the 60 answers to other questions, or on the wedding
+with 20 vendors. The endless answer was seen once and did not come back,
+so the handling is tested with a fake model.
+
+Known limits: the length is checked only when the whole answer has arrived,
+so the couple still waits for the model to finish. A repetition shorter
+than the limit passes.

@@ -45,12 +45,12 @@ as the couple reads them. How many it put right, in the answers and in the
 notes of the summary file, is counted at the end of the run, so the model's slips stay visible. check_name_fix() tests that
 code with a fake model.
 
-An answer with an invented number never gets here: answer_question asks
-again, or gives the tool's own figures. So every rejected answer is
+An answer with an invented number, or one that is far too long, never
+gets here: answer_question asks again, or gives the tool's own figures. So every rejected answer is
 printed in full and counted, to show how often the model slips and
 whether a right answer was rejected. The check in judge() stays, written
 apart from the one in number_check.py, so each can show a fault in the
-other. check_number_check() tests that code with a fake model.
+other. check_rejected_answers() tests that code with a fake model.
 """
 
 import json
@@ -399,7 +399,7 @@ def run_once(path: Path) -> list[tuple[bool, list, str, list, list]]:
             if name_fixes:
                 warnings.append(f"vendor name put right: {name_fixes}")
             if rejections:
-                warnings.append(f"number check fired: {rejections}")
+                warnings.append(f"answers rejected: {rejections}")
             if NO_WORDING in answer:
                 warnings.append("shown the tool's figures, not an answer")
         except Exception as error:  # one broken case must not stop the run
@@ -530,9 +530,10 @@ def check_name_fix() -> bool:
     return all(got == want for _, got, want in checks)
 
 
-def check_number_check() -> bool:
-    """An invented number is found, a number written another way is not, and
-    answer_question asks once more and then gives the tool's own figures.
+def check_rejected_answers() -> bool:
+    """An invented number is found, a number written another way is not. For
+    it, or for an answer that is too long, answer_question asks once more
+    and then gives the tool's own figures.
     No real model is called."""
     result = ('{"paid": "15,250 ₪", "left_to_pay": 62750.0, "price": "180.50 ₪", '
               '"next_due": "1.5.2027", "rule": "14 יום לפני האירוע", '
@@ -613,16 +614,34 @@ def check_number_check() -> bool:
     second, requests_2 = answered(bad, good)
     neither, requests_3 = answered(bad, bad)
     silent, _ = answered(bad, None)
+    # What the model once did, and the longest answer that is still shown.
+    endless = "אין ספק " + "שאין ספק " * 30000
+    longest = good + "א" * (assistant.MAX_ANSWER_LENGTH - len(good))
+    long_once, requests_4 = answered(endless, good)
+    long_twice, requests_5 = answered(endless, endless)
+    long_then_bad, _ = answered(endless, bad)
+    at_limit, _ = answered(longest)
+    over_limit, _ = answered(longest + "א", good)
     checks += [
         ("a right answer is shown at once",
-         (first.text, first.number_rejections, len(requests_1)), (good, 0, 1)),
+         (first.text, first.rejections, len(requests_1)), (good, 0, 1)),
         ("a second try that is right is shown",
-         (second.text, second.number_rejections, len(requests_2)), (good, 1, 2)),
+         (second.text, second.rejections, len(requests_2)), (good, 1, 2)),
         ("with the very same request", len(set(requests_2)), 1),
-        ("after two, no third try", (neither.number_rejections, len(requests_3)), (2, 2)),
+        ("after two, no third try", (neither.rejections, len(requests_3)), (2, 2)),
         ("the invented amount is not shown", "15,000" in neither.text, False),
         ("a second try with no text gives the figures too",
-         (silent.text == neither.text, silent.number_rejections), (True, 2)),
+         (silent.text == neither.text, silent.rejections), (True, 2)),
+        ("an endless answer: a second try is shown",
+         (long_once.text, long_once.rejections, len(requests_4)), (good, 1, 2)),
+        ("an endless answer: with the very same request", len(set(requests_4)), 1),
+        ("two endless answers: the figures, and no third try",
+         (long_twice.text == neither.text, long_twice.rejections, len(requests_5)), (True, 2, 2)),
+        ("an endless answer, then an invented number: the figures",
+         (long_then_bad.text == neither.text, long_then_bad.rejections), (True, 2)),
+        ("an answer as long as the limit is shown",
+         (at_limit.text == longest, at_limit.rejections), (True, 0)),
+        ("one character more is not", (over_limit.text, over_limit.rejections), (good, 1)),
     ]
     # The figures shown instead: every number the tool returned, and no other.
     for tool, args in [("get_budget_status", {}), ("list_unpaid_payments", {}),
@@ -636,7 +655,7 @@ def check_number_check() -> bool:
         checks.append((f"the figures of {tool} {json.dumps(args, ensure_ascii=False)}",
                        (shown.text.startswith(NO_WORDING), numbers(shown.text) ^ numbers(returned)),
                        (True, set())))
-    print("Numbers in the answer (fake model, no real model called):")
+    print("Invented numbers and endless answers (fake model, no real model called):")
     for name, got, want in checks:
         print(f"  {'PASS' if got == want else 'FAIL'}  {name}  (got {got})")
     print("What the couple reads after two rejected answers:")
@@ -689,13 +708,14 @@ def main() -> int:
           f"unasked amounts in {count('gives amounts')} of {runs * sum(c['warn_shekels'] for c in CASES)}; "
           f"no question mark in {count('no question mark')}; "
           f"vendor name put right in {count('vendor name put right')} of {total}; "
-          f"number check fired in {count('number check fired')} of {total}, "
+          f"an answer rejected in {count('answers rejected')} of {total} "
+          f"(for an invented number in {count('answer rejected, invented')}), "
           f"and the tool's figures were shown in {count('shown the tool')}.")
     print()
     lookup_ok = check_vendor_lookup()
     type_ok = check_type_lookup()
     names_ok = check_name_fix()
-    numbers_ok = check_number_check()
+    numbers_ok = check_rejected_answers()
     return 0 if always == len(CASES) and lookup_ok and type_ok and names_ok and numbers_ok else 1
 
 

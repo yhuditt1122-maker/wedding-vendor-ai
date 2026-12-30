@@ -121,7 +121,7 @@ in Hebrew:
 - A box for a contract. See "Entering a contract on the page" below.
 - A box for a free question, answered by `answer_question`. Under the
   answer, one small line has the tool that was called and
-  `Answer.name_fixes` and `Answer.number_rejections`, like the `[tool]`
+  `Answer.name_fixes` and `Answer.rejections`, like the `[tool]`
   line in main.py.
 - A button that runs `write_wedding_summary` directly, with no question to
   the model about which tool to use. It shows the summary,
@@ -370,9 +370,10 @@ It never shows a number the model invented. number_check.py compares the
 numbers in the answer with the tool's result and the question. If one is
 in neither, the same request is sent once more; if that fails too, the
 couple gets a short message and the tool's own figures, worded by code.
-`Answer.number_rejections` counts the answers thrown away. A real amount
-given the wrong meaning passes the check. See design/evaluation.md,
-"Invented numbers are stopped in code".
+An answer longer than `MAX_ANSWER_LENGTH` is treated the same way.
+`Answer.rejections` counts the answers thrown away. A real amount given the
+wrong meaning passes the check. See design/evaluation.md, "Invented numbers
+are stopped in code" and "An answer without an end".
 
 ### Where each instruction lives
 

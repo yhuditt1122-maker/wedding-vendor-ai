@@ -36,6 +36,10 @@ from source.storage import WEDDING_FILE, load_wedding
 # The measurement is in design/evaluation.md, "Why reasoning_effort is low".
 REASONING_EFFORT = "low"
 
+# In characters. The model once repeated a few words for 167,097 of them. The longest right answer measured, every debt of a wedding with 20
+# vendors, had 2,262 (design/evaluation.md, "An answer without an end").
+MAX_ANSWER_LENGTH = 5000
+
 load_dotenv()
 log = logging.getLogger(__name__)
 
@@ -222,14 +226,14 @@ class Answer(NamedTuple):
     of what the couple reads. name_fixes is how many misspelled vendor
     names the code put right, in text and in the notes of a summary file
     written for this question, so the rate can be measured.
-    number_rejections is how many tries were thrown away once an invented
-    number was found: 0; 1, when the second try was shown; or 2, when
-    text is the tool's own figures, worded by code.
+    rejections is how many tries were thrown away once one had an invented
+    number or was too long: 0; 1, when the second try was shown; or 2,
+    when text is the tool's own figures, worded by code.
     """
     text: str
     tool_calls: list[ToolCall]
     name_fixes: int
-    number_rejections: int
+    rejections: int
 
 
 def answer_question(question: str, path: Path = WEDDING_FILE) -> Answer:
@@ -291,26 +295,30 @@ def answer_question(question: str, path: Path = WEDDING_FILE) -> Answer:
         ],
         reasoning_effort=REASONING_EFFORT,  # not "none": the model rejects it
     )
-    # The prompt already forbids inventing a number, and the model once did.
-    # So code checks, and asks again with the very same request: a line added
-    # to the prompt changes other answers too (design/evaluation.md).
-    number_rejections = 0
+    # The prompt already forbids inventing a number and asks for a few
+    # sentences, and the model once broke each. So code checks, and asks
+    # again with the very same request: a line added to the prompt changes
+    # other answers too (design/evaluation.md).
+    rejections = 0
     content = None
-    while content is None and number_rejections < 2:
+    while rejections < 2:
         choice = client.chat.completions.create(**request).choices[0]
         written = choice.message.content
         if not written:
-            if number_rejections:
-                number_rejections += 1
+            if rejections:
+                rejections += 1
                 break  # the figures below are better than an error
             # An empty answer returned without a word is worse than an error.
             raise RuntimeError(f"The model returned no text (finish reason: {choice.finish_reason}).")
-        invented = invented_numbers(written, question, [c.result for c in tool_calls])
-        if invented:
-            number_rejections += 1
-            log.info("answer rejected, invented %s: %s", invented, written)
+        if len(written) > MAX_ANSWER_LENGTH:
+            problem = f"{len(written)} characters"
+        elif invented := invented_numbers(written, question, [c.result for c in tool_calls]):
+            problem = f"invented {invented}"
         else:
             content = written
+            break
+        rejections += 1
+        log.info("answer rejected, %s: %s", problem, written[:MAX_ANSWER_LENGTH])
     if content is None:
         content = NO_WORDING + "\n\n" + "\n\n".join(
             plain_result(c.name, json.loads(c.result)) for c in tool_calls)
@@ -320,4 +328,4 @@ def answer_question(question: str, path: Path = WEDDING_FILE) -> Answer:
     name_fixes += fixes_in_text
     if name_fixes:
         log.info("vendor names put right: %d", name_fixes)
-    return Answer(text, tool_calls, name_fixes, number_rejections)
+    return Answer(text, tool_calls, name_fixes, rejections)

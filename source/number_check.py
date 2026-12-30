@@ -13,7 +13,7 @@ came from, not what the answer says about it (see design/evaluation.md,
 "A number the model invented").
 
 plain_result() words a tool's result without the model, for the couple to
-read when the model could not do it without inventing a number.
+read when no answer of the model can be shown.
 """
 
 import json
@@ -190,7 +190,7 @@ def invented_numbers(answer: str, question: str, results: list[str]) -> list[str
 
 # --- The result in plain Hebrew, without the model --------------------------
 
-NO_WORDING = "לא הצלחנו לנסח תשובה שכל המספרים בה נכונים. אלה הנתונים השמורים:"
+NO_WORDING = "לא הצלחנו לנסח תשובה שאפשר לסמוך עליה. אלה הנתונים השמורים:"
 
 BUDGET_LABELS = {
     "total_budget": "תקציב",
