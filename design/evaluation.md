@@ -71,6 +71,12 @@ always asks again. The test checks that the couple sees exactly three
 questions, that the fourth is refused, that the amount stays unknown and
 unmarked, and that every call carries the whole history.
 
+The first question is tested the same way, with a fake model that does
+not ask on its first turn: it returns "unknown", an invented amount, an
+"ask" with no question, or nothing. The couple must see the code's own
+question, their reply must decide the result, and that question must
+count towards the three.
+
 | Case | Replies | Expected | Why |
 | --- | --- | --- | --- |
 | A direct answer | "4500" | 4500 from the couple, 1 question | The plain path. |
@@ -78,6 +84,8 @@ unmarked, and that every call carries the whole history.
 | The couple does not know | "עוד לא סגרנו" | Unknown, 1 question | Not knowing must not become a number. |
 | Hebrew | A Hebrew contract, "סגרנו על 6000" | 6000 from the couple, 1 question | Couples answer in Hebrew. |
 | Evasive replies | Three replies that give no amount | Unknown, at most 3 questions | The chat must end. The real model tends to give up early, so the cap itself is proved by the fake-model test. |
+| No question asked, the couple does not know | "לא יודעים" | Unknown, exactly 1 question | The contract that was saved as unknown without asking. It is close to the example in scenarios.md, and is here because it is the text that failed. |
+| No question asked, the couple answers | "4500", and "כן, 4500 סך הכול" if asked to clarify | 4500 from the couple, 1 or 2 questions | The same contract. A bare number may be per hour, so one clarifying question is allowed. |
 
 Every contract here says the price is not agreed, in English or Hebrew:
 the wording that once made the chat end without asking.
@@ -388,6 +396,32 @@ that "low" prevents it.
 `answer_question` raises an error with the finish reason, and main.py
 prints "No answer" and waits for the next question, so the couple can ask
 again. The code does not retry.
+
+## A clear instruction the model did not follow
+
+29 December 2026. A run of main saved a DJ's contract with no price ("די
+ג'יי נועם, מוזיקה לאירוע. המחיר ייסגר בהמשך.") as unknown, and the couple
+was never asked. The chat prompt already says 'Your first turn is always
+status "ask"'. The model returned "unknown" on its first turn anyway: in
+2 of 30 first turns with this contract, and in 0 of 30 with the longer DJ
+contract in demo_contracts.md.
+
+The instruction has one meaning, so this is not a wording problem, and we
+did not word it again. A better sentence might make the failure rarer; it
+cannot rule it out. Code can, and the rule is simple enough for code:
+until a question was asked, `ask_couple_for_total` accepts nothing but a
+question. If the model returns anything else, the code asks its own fixed
+question in Hebrew, "כמה אתם צפויים לשלם בסך הכול ל<vendor>?". It counts
+towards `MAX_QUESTIONS`. After the reply the model takes over as before:
+it reads the answer, clarifies if needed, and decides.
+
+The two cases with the real model fail if no question was asked, but at 2
+in 30 they would usually pass without the fix too. The fake-model test is
+the proof: it fails on the code from before the fix.
+
+After the fix the chat set passed 7 of 7 in each of six runs, and both
+fake-model tests passed. In two of those runs the real model skipped the
+question again, and the couple saw the code's question instead.
 
 ## Words that change the meaning
 

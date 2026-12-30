@@ -111,6 +111,14 @@ class AmountChatTurn(BaseModel):
     total_amount: Optional[float] = Field(None, description="The total, when status is answered")
 
 
+def first_question(vendor_name: Optional[str]) -> str:
+    """The code's own first question, for when the model asks none."""
+    if not vendor_name:
+        return "כמה אתם צפויים לשלם בסך הכול לספק הזה?"
+    to = "ל-" if vendor_name[0].isascii() else "ל"
+    return f"כמה אתם צפויים לשלם בסך הכול {to}{vendor_name}?"
+
+
 def ask_couple_for_total(
     contract: ContractTerms,
     contract_text: str,
@@ -120,6 +128,11 @@ def ask_couple_for_total(
 
     ask_couple shows a question and returns the couple's reply. The whole
     history goes with every call, so a clarifying question has its context.
+
+    The couple is always asked at least once. The prompt says so, but the
+    model sometimes ends the chat on its first turn, so the code enforces
+    it: until a question was asked, anything but a question is replaced by
+    first_question. That question counts towards MAX_QUESTIONS.
     """
     client = OpenAI()
     vendor = contract.vendor_name or "this vendor"
@@ -133,15 +146,16 @@ def ask_couple_for_total(
             model=MODEL, messages=messages, response_format=AmountChatTurn
         )
         turn = response.choices[0].message.parsed
-        if turn is None:
-            return None
-        if turn.status == "answered":
+        question = turn.question if turn is not None and turn.status == "ask" else None
+        if questions_asked == 0:
+            question = question or first_question(contract.vendor_name)
+        elif turn is not None and turn.status == "answered":
             return turn.total_amount
-        if turn.status != "ask" or not turn.question or questions_asked >= MAX_QUESTIONS:
+        if not question or questions_asked >= MAX_QUESTIONS:
             return None
-        reply = ask_couple(turn.question).strip()
+        reply = ask_couple(question).strip()
         questions_asked += 1
         if not reply:
             return None
-        messages.append({"role": "assistant", "content": turn.question})
+        messages.append({"role": "assistant", "content": question})
         messages.append({"role": "user", "content": reply})

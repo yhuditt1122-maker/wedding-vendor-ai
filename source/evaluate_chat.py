@@ -17,6 +17,8 @@ A case passes when:
 
 check_question_cap() is a separate test with no real model: a fake model
 that always asks again proves the chat stops after MAX_QUESTIONS.
+check_first_question() is another: a fake model that never asks on its
+first turn proves the code asks instead.
 """
 
 import sys
@@ -49,6 +51,16 @@ CASES = [
      "Fireworks show by SkyBloom at the end of the evening. Price to be agreed.",
      ["It depends", "Something reasonable, like everyone else", "We'll see what feels right"],
      None, MAX_QUESTIONS),
+    # The contract that was saved as unknown with no question asked. The
+    # model skips the question only sometimes, so these can pass by luck;
+    # check_first_question() is the proof.
+    ("past failure: no question asked, the couple does not know",
+     "די ג'יי נועם, מוזיקה לאירוע. המחיר ייסגר בהמשך.",
+     ["לא יודעים"], None, 1),
+    # A bare number may be per hour, so one clarifying question is allowed.
+    ("past failure: no question asked, the couple answers",
+     "די ג'יי נועם, מוזיקה לאירוע. המחיר ייסגר בהמשך.",
+     ["4500", "כן, 4500 סך הכול"], 4500, 2),
 ]
 
 
@@ -132,6 +144,76 @@ def check_question_cap() -> bool:
     return all(ok for _, ok, _ in checks)
 
 
+def check_first_question() -> bool:
+    """With a fake model that does not ask on its first turn, the code asks.
+
+    No real model is called. Whatever the first turn is, the couple must see
+    the code's question, and the model's next turn must decide the result.
+    A model that then keeps asking must still stop at MAX_QUESTIONS, so the
+    code's question is counted.
+    """
+    import source.contract_parser as parser
+
+    Turn = parser.AmountChatTurn
+    again = Turn(status="ask", question="מה הסכום הכולל?")
+
+    def chat(turns: list, vendor_name: Optional[str] = "די ג'יי נועם"):
+        """Run the chat on these model turns; the last one repeats."""
+        shown, sent, left = [], [], list(turns)
+
+        class FakeOpenAI:
+            def __init__(self, *args, **kwargs):
+                self.chat = SimpleNamespace(completions=SimpleNamespace(parse=self.parse))
+
+            def parse(self, *, messages, **kwargs):
+                sent.append([m["content"] for m in messages])
+                turn = left.pop(0) if len(left) > 1 else left[0]
+                return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(parsed=turn))])
+
+        def couple(question: str) -> str:
+            shown.append(question)
+            return "4500"
+
+        contract = ContractTerms(vendor_name, None, None, None, None)
+        real_openai = parser.OpenAI
+        parser.OpenAI = FakeOpenAI
+        try:
+            fill_missing_total(contract, "Fake contract with no amount.", couple)
+        finally:
+            parser.OpenAI = real_openai
+        return contract.total_amount, shown, sent
+
+    ours = "כמה אתם צפויים לשלם בסך הכול לדי ג'יי נועם?"
+    answered = Turn(status="answered", total_amount=4500)
+    unknown = Turn(status="unknown")
+    checks = []
+    for name, first in [
+        ("unknown", unknown),
+        ("answered with an invented amount", Turn(status="answered", total_amount=999)),
+        ("ask with no question", Turn(status="ask")),
+        ("nothing", None),
+    ]:
+        amount, shown, sent = chat([first, answered])
+        checks.append((f"first turn is {name}: the code asks, then 4500",
+                       (amount, shown) == (4500, [ours]) and sent[-1][-2:] == [ours, "4500"],
+                       (amount, shown)))
+    amount, shown, _ = chat([unknown, unknown])
+    checks.append(("unknown after the question stays unknown", (amount, shown) == (None, [ours]), (amount, len(shown))))
+    amount, shown, _ = chat([again, answered])
+    checks.append(("a question from the model is not replaced", shown == [again.question], shown))
+    amount, shown, _ = chat([unknown, again])
+    checks.append((f"the code's question counts: {MAX_QUESTIONS} in all",
+                   amount is None and shown == [ours] + [again.question] * (MAX_QUESTIONS - 1), len(shown)))
+    names = [q for name in (None, "SnapBox") for q in chat([unknown, unknown], name)[1]]
+    checks.append(("no vendor name, or a Latin one",
+                   len(names) == 2 and all(is_hebrew(q) for q in names) and "ל-SnapBox" in names[1], names))
+
+    print("First question (fake model, no real model called):")
+    for name, ok, got in checks:
+        print(f"  {'PASS' if ok else 'FAIL'}  {name}  (got {got})")
+    return all(ok for _, ok, _ in checks)
+
+
 def fmt(amount: Optional[float], source: Optional[str] = None) -> str:
     if amount is None:
         return "unknown"
@@ -185,7 +267,8 @@ def main() -> int:
             print("  " + entry)
     print()
     cap_ok = check_question_cap()
-    return 0 if passed == len(rows) and cap_ok else 1
+    first_ok = check_first_question()
+    return 0 if passed == len(rows) and cap_ok and first_ok else 1
 
 
 if __name__ == "__main__":
