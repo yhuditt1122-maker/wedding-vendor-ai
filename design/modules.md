@@ -9,6 +9,8 @@
 | source/conflicts.py | Finds contradictions between the vendors' contracts and returns numbers only. Ordinary code, no AI | exists |
 | source/storage.py | Saves and reads the wedding (budget, vendors, payments) in data/wedding.json | exists |
 | source/budget_tools.py | The three functions the model may choose from: budget status, one vendor's details, what is left to pay. Ordinary code, never calls the model | exists |
+| source/summary.py | Gathers what the summary file shows and writes it in Hebrew to data/summary.txt. Ordinary code, no AI; nothing calls it yet | exists |
+| source/display.py | How an amount, a date and a vendor type look to the couple. Ordinary code, no AI | exists |
 | source/assistant.py | Calls the model: answers the couple's questions. Holds the tool definitions and runs the tool the model chose | exists |
 
 Information flow, in the order main.py runs it:
@@ -257,7 +259,7 @@ receives, and a call with a wrong argument fails in the tool function
 rather than passing unnoticed.
 
 Formatting is code's job. budget_tools.py returns amounts and dates
-already formatted for display ("12,000 ₪", "1.5.2027"), and the model is
+already formatted for display ("12,000 ₪", "1.5.2027") by display.py, and the model is
 told to copy them as written. Asking the model to format a number would
 have it touch the number. Only the model reads the tool output;
 budget_engine.py and main.py keep real numbers.

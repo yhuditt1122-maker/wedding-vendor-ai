@@ -13,7 +13,8 @@ import tempfile
 from pathlib import Path
 
 from source.budget_engine import budget_status
-from source.budget_tools import list_unpaid_payments, shekels
+from source.budget_tools import list_unpaid_payments
+from source.display import shekels
 from source.models import ContractTerms, CountDeadlineConflict, Payment, VendorRecord, Wedding
 from source.storage import save_wedding
 from source.summary import build_summary, write_summary

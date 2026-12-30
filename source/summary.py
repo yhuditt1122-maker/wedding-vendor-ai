@@ -16,8 +16,8 @@ from source.budget_engine import (
     paid_to_vendor,
     vendor_left_to_pay,
 )
-from source.budget_tools import TYPE_IN_HEBREW, israeli_date, shekels
 from source.conflicts import find_conflicts
+from source.display import TYPE_IN_HEBREW, israeli_date, shekels
 from source.models import (
     BudgetStatus,
     CapacityConflict,

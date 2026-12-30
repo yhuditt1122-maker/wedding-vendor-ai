@@ -17,8 +17,9 @@ from typing import NamedTuple
 from dotenv import load_dotenv
 from openai import OpenAI
 
-from source.budget_tools import TYPE_IN_HEBREW, get_budget_status, get_vendor_details, list_unpaid_payments
+from source.budget_tools import get_budget_status, get_vendor_details, list_unpaid_payments
 from source.contract_parser import MODEL
+from source.display import TYPE_IN_HEBREW
 from source.storage import WEDDING_FILE
 
 # The course says reasoning_effort="none". gemini-3.5-flash-lite rejects
