@@ -35,7 +35,7 @@ Contract: "DJ Noam, music for the evening. Price to be agreed."
 | Stored | New contract | Expected alert |
 | --- | --- | --- |
 | Venue: seats 200 | Catering: minimum 250 portions | 50 portions with no seat, 9,000 NIS |
-| Venue: final count 14 days before | Catering: final count 21 days before | The venue's date is already past the caterer's |
+| Venue: final count 14 days before | Catering: final count 21 days before | The caterer needs the final count 7 days before the venue does |
 
 Current limit: the capacity rule takes the smallest capacity and the
 largest minimum across all stored vendors. If the couple saved two halls
