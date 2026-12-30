@@ -22,6 +22,7 @@ from source.budget_engine import budget_status
 from source.budget_tools import write_wedding_summary
 from source.display import shekels
 from source.storage import WEDDING_FILE, load_wedding
+from source.summary import build_summary, summary_text
 
 NO_CONTRACTS_HERE = (
     "הזנת חוזה חדש אינה זמינה בממשק הזה ומתבצעת מהקוד, "
@@ -30,8 +31,9 @@ NO_CONTRACTS_HERE = (
 
 CSS = """
 .gradio-container { direction: rtl; }
-.tool-line { direction: ltr; text-align: left; opacity: 0.7; }
-.tool-line p { font-size: 0.8em; font-family: monospace; }
+.small-line { direction: ltr; text-align: left; opacity: 0.7; }
+.small-line p { font-size: 0.8em; font-family: monospace; }
+.summary h1 { font-size: 1.2em; }
 """
 
 
@@ -75,21 +77,26 @@ def ask(question: str) -> tuple[str, str]:
     return answer.text, f"`{line}`"
 
 
-def create_summary() -> str:
-    """Write the summary file; show its path and the notes in it."""
+def create_summary() -> tuple:
+    """Write the summary file and show it: the notes, the summary itself, a
+    button to download the file, and its path."""
     try:
         result = write_wedding_summary(WEDDING_FILE)
     except OSError as error:
         print(f"No summary: {error}")
-        return "לא הצלחנו לכתוב את קובץ הסיכום. אם הוא פתוח בתוכנה אחרת, סגרו אותו ונסו שוב."
+        message = "לא הצלחנו לכתוב את קובץ הסיכום. אם הוא פתוח בתוכנה אחרת, סגרו אותו ונסו שוב."
+        return message, "", gr.DownloadButton(visible=False), ""
     print(f"[tool] write_wedding_summary() | name fixes: {result['name_fixes']}")
     notes = "\n".join(f"- {note}" for note in result["notes"]) or "אין הערות."
-    return (f"**הסיכום נכתב לקובץ:** `{result['file']}`\n\n"
-            f"**ספקים בסיכום:** {result['vendor_count']}\n\n"
-            f"**הערות:**\n\n{notes}")
+    # The same text as in the file, without the notes: they are shown above it.
+    text = summary_text(build_summary(load_wedding(WEDDING_FILE)))
+    return (f"**הערות:**\n\n{notes}", text,
+            gr.DownloadButton(value=result["file"], visible=True), f"`{result['file']}`")
 
 
-with gr.Blocks(title="ספקי החתונה", analytics_enabled=False) as page:
+# Gradio serves a download from a copy in the temporary folder. The copies are
+# deleted after an hour, and when the page closes; a killed process leaves its last.
+with gr.Blocks(title="ספקי החתונה", analytics_enabled=False, delete_cache=(600, 3600)) as page:
     gr.Markdown("# ספקי החתונה", rtl=True)
 
     gr.Markdown("## תמונת התקציב", rtl=True)
@@ -100,13 +107,18 @@ with gr.Blocks(title="ספקי החתונה", analytics_enabled=False) as page:
     question_box = gr.Textbox(label="השאלה שלכם", placeholder="כמה נשאר לנו לשלם לצלם?", rtl=True)
     ask_button = gr.Button("שאל", variant="primary")
     answer_text = gr.Markdown(rtl=True)
-    tool_line = gr.Markdown(elem_classes="tool-line")
+    tool_line = gr.Markdown(elem_classes="small-line")
     gr.on([ask_button.click, question_box.submit], ask, question_box, [answer_text, tool_line])
 
     gr.Markdown("## קובץ סיכום", rtl=True)
     summary_button = gr.Button("צור סיכום")
-    summary_text = gr.Markdown(rtl=True)
-    summary_button.click(create_summary, outputs=summary_text)
+    download_button = gr.DownloadButton("הורד את הסיכום", visible=False)
+    notes_shown = gr.Markdown(rtl=True)
+    # The file is plain text, and its headings and lists are also Markdown.
+    summary_shown = gr.Markdown(rtl=True, line_breaks=True, elem_classes="summary")
+    path_line = gr.Markdown(elem_classes="small-line")
+    summary_button.click(create_summary,
+                         outputs=[notes_shown, summary_shown, download_button, path_line])
 
     gr.Markdown(f"---\n{NO_CONTRACTS_HERE}", rtl=True)
 
