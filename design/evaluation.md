@@ -157,7 +157,8 @@ as code (exact name, surrounding spaces, part of one name, part of two
 names, part of none, empty text, and no partial match when not asked).
 `check_type_lookup()` does the same for the search by type in
 `get_vendor_details`: one vendor of the type, two, none, vendors with no
-type, "other", and neither a name nor a type.
+type, "other", and neither a name nor a type. `check_name_fix()` tests,
+with a fake model, how a misspelled vendor name is put right.
 
 Case 15 reads the file the tool wrote. It must hold every vendor and one
 to five notes from the real model, and the answer must give its path
@@ -501,9 +502,9 @@ So `Payment.due_date` was removed together with `Payment.due_rule`. No
 prompt was changed. Two fields with one meaning, one of them always
 empty, are not harmless: the model believes the empty one.
 
-The change has a cost that is not fixed. The model misspells "סטודיו טל"
-as "סודיו טל" more often in one question, and the tools set now fails
-case 11 in some runs (2 of 3). Each question was asked 40 times:
+The change had a cost. The model misspelled "סטודיו טל"
+as "סודיו טל" more often in one question, and the tools set failed
+case 11 in 2 of 3 runs. Each question was asked 40 times:
 
 | Question | Misspelled before | Misspelled after |
 | --- | --- | --- |
@@ -513,7 +514,53 @@ case 11 in some runs (2 of 3). Each question was asked 40 times:
 
 The slip moves between questions whenever the text the model reads
 changes, so wording cannot settle it. The vendor, the amount and the due
-term are right in these answers; only the name is written wrong.
+term are right in these answers; only the name is written wrong. The next
+section is what we did about it.
+
+## Misspelled vendor names are put right in code
+
+30 December 2026. `name_fix.fix_vendor_names` runs on the text of every
+answer in `answer_question`, and on nothing else: the arguments the model
+gives a tool stay as they were.
+
+**This treats the symptom, not the cause.** The model still misspells the
+name as often as before; the couple no longer sees it. We do not know why
+it happens, and wording did not settle it.
+
+A name is put right only when all of these hold:
+
+- Every word of the stored name is there, in order, and exactly one word
+  is wrong, by one letter added, dropped or replaced.
+- What is written is not itself a stored name, and it fits only one.
+- The wrong word has at least four letters in the stored name. "של" is
+  one letter away from "טל", and so are too many other real words.
+- The letter is not one Hebrew joins to a word: "לסטודיו טל" is right.
+
+Case 11, "כמה נשאר לי לשלם לצלם?", 40 answers each way:
+
+| | Couple sees a wrong name | Answers put right |
+| --- | --- | --- |
+| Before | 22 | none |
+| After | 0 | 28 |
+
+The 28 is the real rate of the slip. `Answer.name_fixes` gives the count
+for each answer, and the tools set prints how many answers needed it. The
+cases are judged on the corrected text, which is what the couple reads,
+so without that count a green run would hide the slip.
+
+`check_name_fix()` proves it with a fake model: it fails on the code from
+before the fix, and it checks that right names, names with a joined
+letter and near words come back unchanged.
+
+The limit: only vendor names can be put right, because only they have a
+stored original to compare with. Other garbled or ill-chosen words, such
+as "מוקלט" or "לספקטור", stay. Nothing stored says what the word should
+have been, so code cannot recognise them; a person reading can.
+
+Also not put right, on purpose: a name with two wrong letters, a joined
+letter together with a wrong one ("לסודיו טל"), one word of a name used
+alone, and a name whose wrong word is shorter than four letters. The notes
+in the summary file do not go through this either.
 
 ## Words that change the meaning
 

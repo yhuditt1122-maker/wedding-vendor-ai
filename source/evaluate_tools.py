@@ -39,6 +39,11 @@ person reads) is better there than no check.
 check_vendor_lookup() and check_type_lookup() are separate tests with no
 model: the partial name matching in storage.find_vendor, and the search by
 type in budget_tools.get_vendor_details, which are ordinary code.
+
+The answers are judged after the code put misspelled vendor names right,
+as the couple reads them. How many it put right is counted at the end of
+the run, so the model's slips stay visible. check_name_fix() tests that
+code with a fake model.
 """
 
 import json
@@ -46,7 +51,9 @@ import re
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
+import source.assistant as assistant
 from source.assistant import answer_question
 from source.budget_tools import NOTES_UNAVAILABLE, get_vendor_details
 from source.models import ContractTerms, Payment, VendorRecord, Wedding
@@ -360,8 +367,10 @@ def run_once(path: Path) -> list[tuple[bool, list, str, list, list]]:
         save_wedding(c["wedding"], path)
         calls = []
         try:
-            answer, calls = answer_question(c["question"], path)
+            answer, calls, name_fixes = answer_question(c["question"], path)
             problems, warnings = judge(c, calls, answer)
+            if name_fixes:
+                warnings.append(f"vendor name put right: {name_fixes}")
         except Exception as error:  # one broken case must not stop the run
             answer, problems, warnings = "", [f"error: {type(error).__name__}: {error}"[:100]], []
         results.append((not problems, calls, answer, problems, warnings))
@@ -431,6 +440,64 @@ def check_type_lookup() -> bool:
     return all(got == want for _, got, want in checks)
 
 
+def check_name_fix() -> bool:
+    """A misspelled vendor name in the answer is put right, and nothing else.
+
+    A fake model chooses a tool and then returns a fixed answer. The names
+    stored are WEDDING's: סטודיו טל, שפע קייטרינג, די ג'יי נועם, אולם בית הגפן.
+    """
+    def answered(text, wedding=WEDDING, args='{"vendor_type": "photographer"}'):
+        call = SimpleNamespace(function=SimpleNamespace(name="get_vendor_details", arguments=args))
+
+        def create(**kwargs):
+            message = SimpleNamespace(tool_calls=[call]) if "tools" in kwargs else SimpleNamespace(content=text)
+            return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason="stop")])
+
+        fake = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+        real_openai = assistant.OpenAI
+        assistant.OpenAI = lambda: fake
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / "wedding.json"
+                save_wedding(wedding, path)
+                return answer_question("שאלה", path)
+        finally:
+            assistant.OpenAI = real_openai
+
+    def outcome(text, **options):
+        answer = answered(text, **options)
+        return answer.text, getattr(answer, "name_fixes", None)
+
+    def stored(*names):
+        return Wedding(vendors=[VendorRecord(terms=ContractTerms(n, None, None, None, None)) for n in names])
+
+    by_name = answered("לא מצאנו את הספק.", args='{"vendor_name": "סודיו טל"}').tool_calls[0]
+    checks = [
+        ("a dropped letter", outcome("עבור הצלם סודיו טל, נותר 9,000 ₪."), ("עבור הצלם סטודיו טל, נותר 9,000 ₪.", 1)),
+        ("an added and a replaced letter", outcome("ססטודיו טל ושוב **שפע קיטטרינג**:"),
+         ("סטודיו טל ושוב **שפע קייטרינג**:", 2)),
+    ]
+    # Every one of these must come back as it was.
+    kept = [
+        ("right names", "סטודיו טל, שפע קייטרינג, די ג'יי נועם ואולם בית הגפן.", {}),
+        ("right names with a joined letter", "לסטודיו טל 9,000 ₪, ולשפע קייטרינג, מאולם בית הגפן.", {}),
+        ("a short word near a short name", "הסטודיו של הצלם, סטודיו של, כל בית", {}),
+        ("one word of a name alone", "סודיו, קייטרינגס", {}),
+        ("two letters wrong", "סודי טל", {}),
+        ("a name that is stored itself", "סטודיו רון", {"wedding": stored("סטודיו רון", "סטודיה רון")}),
+        ("a misspelling that fits two names", "סטודי רון", {"wedding": stored("סטודיו רון", "סטודיה רון")}),
+        ("ל and ה merged", "אולם לדקל", {"wedding": stored("אולם הדקל")}),
+    ]
+    checks += [(name, outcome(text, **options), (text, 0)) for name, text, options in kept]
+    checks.append(("the tool's argument is not touched",
+                   (by_name.args, json.loads(by_name.result).get("error")),
+                   ({"vendor_name": "סודיו טל"}, "vendor not found")))
+    print("Vendor names in the answer (fake model, no real model called):")
+    for name, got, want in checks:
+        print(f"  {'PASS' if got == want else 'FAIL'}  {name}  (got {got})")
+    return all(got == want for _, got, want in checks)
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     runs = int(sys.argv[1]) if len(sys.argv) > 1 else 3
@@ -472,11 +539,13 @@ def main() -> int:
     print(f"Warnings: single non-Hebrew letter in {count('single non-Hebrew')} of {total} answers; "
           f"no refusal wording in {count('no refusal')} of {runs * sum(bool(c['warn_any']) for c in CASES)} refusal answers; "
           f"unasked amounts in {count('gives amounts')} of {runs * sum(c['warn_shekels'] for c in CASES)}; "
-          f"no question mark in {count('no question mark')}.")
+          f"no question mark in {count('no question mark')}; "
+          f"vendor name put right in {count('vendor name put right')} of {total}.")
     print()
     lookup_ok = check_vendor_lookup()
     type_ok = check_type_lookup()
-    return 0 if always == len(CASES) and lookup_ok and type_ok else 1
+    names_ok = check_name_fix()
+    return 0 if always == len(CASES) and lookup_ok and type_ok and names_ok else 1
 
 
 if __name__ == "__main__":

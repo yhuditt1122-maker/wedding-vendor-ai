@@ -12,6 +12,7 @@
 | source/summary.py | Gathers what the summary file shows and writes it in Hebrew to data/summary.txt. Ordinary code, no AI | exists |
 | source/summary_notes.py | Calls the model: chooses up to five notes for the summary file, and drops any note with a number of its own | exists |
 | source/display.py | How an amount, a date and a vendor type look to the couple. Ordinary code, no AI | exists |
+| source/name_fix.py | Puts a misspelled vendor name in an answer right, by comparing it with the stored names. Ordinary code, no AI | exists |
 | source/assistant.py | Calls the model: answers the couple's questions. Holds the tool definitions and runs the tool the model chose | exists |
 
 Information flow, in the order main.py runs it:
@@ -387,4 +388,7 @@ Known limits:
   asked, with the names.
 - The model sometimes misspells the vendor's name in the answer ("סודיו
   טל"). The vendor and the amounts are right, since both come from code.
-  The counts are in design/evaluation.md.
+  name_fix.py puts the name right when one letter is wrong, and
+  `Answer.name_fixes` says how many times. It treats the symptom: the
+  rules, the counts and the limits are in design/evaluation.md,
+  "Misspelled vendor names are put right in code".

@@ -25,7 +25,8 @@ from source.budget_tools import (
 )
 from source.contract_parser import MODEL
 from source.display import TYPE_IN_HEBREW
-from source.storage import WEDDING_FILE
+from source.name_fix import fix_vendor_names
+from source.storage import WEDDING_FILE, load_wedding
 
 # The course says reasoning_effort="none". gemini-3.5-flash-lite rejects
 # "none" with a 400 error. "minimal" is the closest value it accepts, but
@@ -216,10 +217,12 @@ class Answer(NamedTuple):
     """The answer for the couple, and the tool calls it was built on.
 
     tool_calls is for showing and checking the mechanism; it is not part
-    of what the couple reads.
+    of what the couple reads. name_fixes is how many misspelled vendor
+    names the code put right in text, so the rate can be measured.
     """
     text: str
     tool_calls: list[ToolCall]
+    name_fixes: int
 
 
 def answer_question(question: str, path: Path = WEDDING_FILE) -> Answer:
@@ -279,4 +282,9 @@ def answer_question(question: str, path: Path = WEDDING_FILE) -> Answer:
     if not choice.message.content:
         # An empty answer returned without a word is worse than an error.
         raise RuntimeError(f"The model returned no text (finish reason: {choice.finish_reason}).")
-    return Answer(choice.message.content, tool_calls)
+    # Only the answer's text: a name the model gave a tool stays as it was.
+    names = [record.terms.vendor_name for record in load_wedding(path).vendors]
+    text, name_fixes = fix_vendor_names(choice.message.content, names)
+    if name_fixes:
+        log.info("vendor names put right: %d", name_fixes)
+    return Answer(text, tool_calls, name_fixes)
