@@ -37,6 +37,10 @@ a value: if a term is not stated explicitly, return null for it.
   return a value that is not in the list, and never return null here: if
   the contract does not make the kind of vendor clear, or no other value
   fits, return other.
+- final_count_days_before: how many days before the event the vendor must
+  get the final number of guests. Fill it only if the contract explicitly
+  states such a deadline; if not, return null. A payment or cancellation
+  deadline is not a guest count deadline: never infer one from it.
 Copy numbers as written. Do not multiply, add or fill in any value.
 Amounts are plain numbers in the contract's currency, without symbols."""
 
@@ -57,6 +61,7 @@ class ExtractedTerms(BaseModel):
     minimum_guests: Optional[int] = Field(None, description="Guests or portions paid for even if fewer come")
     capacity: Optional[int] = Field(None, description="Most guests the vendor or place can take; an upper limit")
     vendor_type: VendorType = Field(description="The kind of vendor; other if the contract does not make it clear")
+    final_count_days_before: Optional[int] = Field(None, description="Days before the event the final guest count is due, only if stated")
 
 
 def extract_contract_terms(contract_text: str) -> ContractTerms:

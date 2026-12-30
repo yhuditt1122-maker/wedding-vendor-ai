@@ -12,8 +12,9 @@ python -m source.evaluate
 Automatically, field against field. No model judges the result.
 
 A case checks the three fields every budget figure depends on,
-`total_amount`, `price_per_guest` and `minimum_guests`, and `capacity`,
-which scenario 3 compares with a caterer's minimum. A field expected
+`total_amount`, `price_per_guest` and `minimum_guests`, and two more for
+scenario 3: `capacity`, which is compared with a caterer's minimum, and
+`final_count_days_before`, the deadline for the final guest count. A field expected
 to be `None` must come back `None`: the most expensive mistake this
 module can make is a number the contract never stated, and a check that
 skipped empty fields would let that through.
@@ -41,8 +42,9 @@ free text, and comparing them needs rules we have not written.
 | Common | A photographer in English with an explicit total. A venue in Hebrew with an explicit total. | Most contracts look like this. If these fail, nothing else matters. |
 | Hard | Catering with a price per guest and a minimum, no total, once in English and once in Hebrew. A total written in words. A contract with several numbers (centrepieces, setup hours, start time, overtime rate) where only one is the total. | The amount is there, but not as one plain figure. The model must copy the parts without multiplying them, read a number spelled out, and pick the right number among several. |
 | Edge | A contract with no amount at all. A price per guest with no minimum. | The right answer is mostly `None`. These catch a model that fills a gap rather than leave it empty. |
-| Misleading | A Hebrew venue contract with a capacity of 300 people and a 5,000 NIS deposit, the balance set by the final guest count. Expected: `capacity` 300, everything else `None`. | 300 looks like a minimum and 5,000 looks like a total. Neither is. Reading capacity as a minimum would later make the venue look like it contradicts the caterer when it does not (scenario 3). |
+| Misleading | A Hebrew venue contract with a capacity of 300 people and a 5,000 NIS deposit, the balance set by the final guest count. Expected: `capacity` 300, `final_count_days_before` 14 (the text says "שבועיים"), everything else `None`. | 300 looks like a minimum and 5,000 looks like a total. Neither is. Reading capacity as a minimum would later make the venue look like it contradicts the caterer when it does not (scenario 3). |
 | Vendor type | A photographer, a caterer and a venue, the three kinds in scenario 1's table, in new contracts that describe the service without naming the kind. | The type is a classification, so the model must recognise the kind from what the vendor does, not copy a word. |
+| Count deadline | A Hebrew caterer that needs the final guest count 12 days before the event and the balance 5 days before. An English venue with only a payment deadline and a cancellation deadline, both in days before the event. | The first has two deadlines and only one is for the guest count. The second must give `None`: a payment or cancellation deadline read as a count deadline would later raise a conflict that does not exist. |
 | Different styles | Spread across the other categories: English and Hebrew, digits and words, short lists and full sentences, NIS and ש"ח. | Couples paste whatever the vendor sent. A set in one language and one style would hide failures in the others. |
 | Failures that happened | A contract saying "Price to be agreed". Catering with no total. | "Price to be agreed" made the scenario 2 chat end without asking a question. Catering with no total crashed the program in `budget_engine.py`. Both were fixed outside the extraction; the cases stay so the extraction keeps returning `None` for them. |
 

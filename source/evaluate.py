@@ -2,7 +2,7 @@
 
 Run from the project root:  python -m source.evaluate
 
-Each case is a contract text and the amount fields we expect. The check is
+Each case is a contract text and the number fields we expect. The check is
 automatic: field against field, no model judges the result. A field
 expected to be None must come back None, so an invented number fails.
 vendor_type is checked where a case gives one; elsewhere the expected
@@ -14,22 +14,24 @@ from typing import Optional
 
 from source.contract_parser import extract_contract_terms
 
-FIELDS = ("total_amount", "price_per_guest", "minimum_guests", "capacity")
+FIELDS = ("total_amount", "price_per_guest", "minimum_guests", "capacity", "final_count_days_before")
 SHORT = {
     "total_amount": "total",
     "price_per_guest": "per_guest",
     "minimum_guests": "minimum",
     "capacity": "capacity",
+    "final_count_days_before": "count_days",
 }
 
 
-def expect(total=None, per_guest=None, minimum=None, capacity=None, vendor_type=None) -> dict:
+def expect(total=None, per_guest=None, minimum=None, capacity=None, vendor_type=None, count_days=None) -> dict:
     return {
         "total_amount": total,
         "price_per_guest": per_guest,
         "minimum_guests": minimum,
         "capacity": capacity,
         "vendor_type": vendor_type,  # None: not checked
+        "final_count_days_before": count_days,
     }
 
 
@@ -55,7 +57,7 @@ CASES = [
      "Olive Tree Catering will serve a buffet dinner at 195 NIS per person, "
      "including VAT, with a guaranteed minimum of 160 guests. The final guest "
      "count is due 10 days before the event.",
-     expect(per_guest=195, minimum=160)),
+     expect(per_guest=195, minimum=160, count_days=10)),
     ("hard", "catering, Hebrew, per guest + minimum",
      "קייטרינג 'טעמים' – ארוחה חלבית מלאה. המחיר: 145 ש\"ח למנה כולל מע\"מ, "
      "בהתחייבות למינימום של 220 מנות. 30% מהסכום ישולמו בעת החתימה.",
@@ -87,7 +89,7 @@ CASES = [
      "אולם האירועים 'הדקל'. קיבולת האולם: 300 איש. מקדמה של 5,000 ש\"ח תשולם "
      "בחתימה על החוזה. יתרת התשלום תיקבע לפי מספר האורחים הסופי שיימסר שבועיים "
      "לפני האירוע.",
-     expect(capacity=300)),
+     expect(capacity=300, count_days=14)),
 
     # --- Failures that happened ---
     ("past failure", "'Price to be agreed'",
@@ -115,6 +117,18 @@ CASES = [
      "2027, including the garden, the dance floor and parking. Up to 350 people "
      "may attend. The full price is 31,000 NIS.",
      expect(total=31000, capacity=350, vendor_type="venue")),
+
+    # --- Final guest count deadline ---
+    ("count deadline", "stated, beside a payment deadline",
+     "קייטרינג 'שולחן ערוך' – ארוחת ערב בשרית, 230 ש\"ח לאורח כולל מע\"מ, "
+     "מינימום 170 אורחים. יש למסור לנו את מספר האורחים הסופי עד 12 ימים לפני "
+     "האירוע. יתרת התשלום תשולם 5 ימים לפני האירוע.",
+     expect(per_guest=230, minimum=170, count_days=12)),
+    ("count deadline", "not stated, only payment and cancellation deadlines",
+     "Lakeside Pavilion is reserved for your wedding reception. Up to 280 guests. "
+     "The total price is 27,000 NIS. The balance is due 20 days before the event. "
+     "Cancellation up to 45 days before the event: full refund.",
+     expect(total=27000, capacity=280)),
 ]
 
 

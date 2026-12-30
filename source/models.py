@@ -30,6 +30,8 @@ class ContractTerms:
     # "other" is a type the contract does not make clear. None is a vendor
     # stored before this field existed.
     vendor_type: Optional[VendorType] = None
+    # How many days before the event the vendor needs the final guest count.
+    final_count_days_before: Optional[int] = None
 
 
 @dataclass
