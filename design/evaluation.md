@@ -159,6 +159,9 @@ names, part of none, empty text, and no partial match when not asked).
 `get_vendor_details`: one vendor of the type, two, none, vendors with no
 type, "other", and neither a name nor a type. `check_name_fix()` tests,
 with a fake model, how a misspelled vendor name is put right.
+`check_number_check()` tests, also with no real model, which numbers count
+as invented and what happens then ("Invented numbers are stopped in
+code").
 
 Case 15 reads the file the tool wrote. It must hold every vendor and one
 to five notes from the real model, and the answer must give its path
@@ -651,9 +654,9 @@ money, and the couple cannot tell which of the two amounts is true.
 The set caught it, twice over: "₪ not copied: 15,000 ₪" and "number not in
 tool output: 15000". That is exactly what these two checks are for. They
 see only a number that is in neither the result nor the question: a real
-amount given the wrong meaning would pass. They also run only in the
-evaluation. `answer_question` does not check the numbers in an answer, so
-the couple would have seen this one.
+amount given the wrong meaning would pass. They also ran only in the
+evaluation, so the couple would have seen this one. Now `answer_question`
+checks too: see the next section.
 
 It happened once in the six runs of the set made for the change to the
 summary file. The last three passed 15, 16 and 17 of 17; the other two
@@ -662,3 +665,61 @@ did not cause them: `budget_tools.py` does import `summary.py`, but only
 the summary tool uses it, and with a fake model in place of the real one,
 everything sent to the model was identical before and after the change in
 all 17 cases.
+
+## Invented numbers are stopped in code
+
+30 December 2026. `number_check.invented_numbers` runs on every answer in
+`answer_question`. A number that is in neither the tool's result nor the
+question is invented. Then:
+
+1. The model is asked once more, with the very same request. No line is
+   added to the prompt: this file has several cases of a line that harmed
+   other answers.
+2. If the second answer has an invented number too, or is empty, no answer
+   of the model is shown. The couple gets a short message and the figures
+   the tool returned, worded by code (`plain_result`).
+
+`Answer.number_rejections` counts the answers thrown away: 0, 1 or 2.
+
+A check that rejects right answers is worse than none, so values are
+compared and not strings, and it was measured on more than the set. The 17
+questions of the set never set it off. Other questions did, each time on a
+right answer:
+
+| Version of the check | Tools set, 3 runs | Other questions, 3 times each |
+| --- | --- | --- |
+| Commas, spaces, ₪, agorot, dates | 0 of 51 | 3 of 48 |
+| And numbers in Hebrew words | 0 of 51 | 2 of 60 |
+| And counts of what the tool returned | 0 of 51 | 0 of 60 |
+
+- The 3: the couple wrote "מאה ועשרים אורחים" and the answer said 120.
+- The 2: "יש לכם 4 ספקים", counting the vendors in the result. A number
+  before "ספקים", "תשלומים" or "סוגים" now passes if the result has a list
+  at least that long.
+
+There were 16 other questions in the first row and 20 after it; they were
+asked by hand and are not a set in the repository. What they taught is in
+`check_number_check()`.
+
+In these runs the model invented no number, so a real slip put right by
+the second try has not been seen yet; that path is tested with a fake
+model. The recorded answer with "15,000 ₪ (15,250 ₪)" is rejected. The
+message with the tool's figures was seen with the real model, in the
+wrong rejections above.
+
+What the check does not catch:
+
+- A real amount given the wrong meaning: "שולם 62,750 ₪", when that is
+  what is left to pay, passes. The number is in the result.
+- An invented number written in words ("חמישה עשר אלף"). Words are read
+  only in the question and the result, because in an answer they are
+  mostly counts ("שני ספקים").
+- A wrong count, when the result has a list at least that long.
+
+The three runs of the final code passed 17, 17 and 17 of 17. The three
+before them, with the check one version earlier, passed 17, 16 and 16:
+
+- Case 8, the known Arabic letters inside "מקדמה".
+- Case 14, a new fault: the model repeated "שאין ספק" without end, some
+  300,000 characters. No number was in it, so this check let it through,
+  and nothing in the code limits the length of an answer. Not fixed.

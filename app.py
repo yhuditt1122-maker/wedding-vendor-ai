@@ -249,7 +249,8 @@ def ask(question: str) -> tuple[str, str]:
     # the answer to the couple.
     calls = [f"[tool] {call.name}({json.dumps(call.args, ensure_ascii=False)})"
              for call in answer.tool_calls]
-    line = " ".join(calls) + f" | name fixes: {answer.name_fixes}"
+    line = (" ".join(calls) + f" | name fixes: {answer.name_fixes}"
+            f" | number rejections: {answer.number_rejections}")
     print(line)
     return answer.text, f"`{line}`"
 

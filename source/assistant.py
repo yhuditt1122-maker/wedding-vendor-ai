@@ -5,7 +5,8 @@ it on the stored wedding. In the second, the model gets the question and
 the tool's result as plain text, with no tools and no tool-call messages,
 and words the answer. It has nothing left to decide, so it cannot look up
 a vendor it picked itself. Every number comes from a tool; the model never
-computes one. See design/modules.md, "Calling the model with tools".
+computes one, and code checks that: an answer with a number from anywhere
+else is not shown. See design/modules.md, "Calling the model with tools".
 """
 
 import json
@@ -26,6 +27,7 @@ from source.budget_tools import (
 from source.contract_parser import MODEL
 from source.display import TYPE_IN_HEBREW
 from source.name_fix import fix_vendor_names
+from source.number_check import NO_WORDING, invented_numbers, plain_result
 from source.storage import WEDDING_FILE, load_wedding
 
 # The course says reasoning_effort="none". gemini-3.5-flash-lite rejects
@@ -220,10 +222,14 @@ class Answer(NamedTuple):
     of what the couple reads. name_fixes is how many misspelled vendor
     names the code put right, in text and in the notes of a summary file
     written for this question, so the rate can be measured.
+    number_rejections is how many tries were thrown away once an invented
+    number was found: 0; 1, when the second try was shown; or 2, when
+    text is the tool's own figures, worded by code.
     """
     text: str
     tool_calls: list[ToolCall]
     name_fixes: int
+    number_rejections: int
 
 
 def answer_question(question: str, path: Path = WEDDING_FILE) -> Answer:
@@ -274,7 +280,7 @@ def answer_question(question: str, path: Path = WEDDING_FILE) -> Answer:
     answer_prompt = ANSWER_PROMPT
     if any(c.name == "write_wedding_summary" for c in tool_calls):
         answer_prompt += SUMMARY_FILE_RULE
-    final = client.chat.completions.create(
+    request = dict(
         model=MODEL,
         messages=[
             {"role": "system", "content": answer_prompt},
@@ -285,14 +291,33 @@ def answer_question(question: str, path: Path = WEDDING_FILE) -> Answer:
         ],
         reasoning_effort=REASONING_EFFORT,  # not "none": the model rejects it
     )
-    choice = final.choices[0]
-    if not choice.message.content:
-        # An empty answer returned without a word is worse than an error.
-        raise RuntimeError(f"The model returned no text (finish reason: {choice.finish_reason}).")
+    # The prompt already forbids inventing a number, and the model once did.
+    # So code checks, and asks again with the very same request: a line added
+    # to the prompt changes other answers too (design/evaluation.md).
+    number_rejections = 0
+    content = None
+    while content is None and number_rejections < 2:
+        choice = client.chat.completions.create(**request).choices[0]
+        written = choice.message.content
+        if not written:
+            if number_rejections:
+                number_rejections += 1
+                break  # the figures below are better than an error
+            # An empty answer returned without a word is worse than an error.
+            raise RuntimeError(f"The model returned no text (finish reason: {choice.finish_reason}).")
+        invented = invented_numbers(written, question, [c.result for c in tool_calls])
+        if invented:
+            number_rejections += 1
+            log.info("answer rejected, invented %s: %s", invented, written)
+        else:
+            content = written
+    if content is None:
+        content = NO_WORDING + "\n\n" + "\n\n".join(
+            plain_result(c.name, json.loads(c.result)) for c in tool_calls)
     # Only the answer's text: a name the model gave a tool stays as it was.
     names = [record.terms.vendor_name for record in load_wedding(path).vendors]
-    text, fixes_in_text = fix_vendor_names(choice.message.content, names)
+    text, fixes_in_text = fix_vendor_names(content, names)
     name_fixes += fixes_in_text
     if name_fixes:
         log.info("vendor names put right: %d", name_fixes)
-    return Answer(text, tool_calls, name_fixes)
+    return Answer(text, tool_calls, name_fixes, number_rejections)

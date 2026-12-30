@@ -14,6 +14,7 @@
 | source/summary_notes.py | Calls the model: chooses up to five notes for the summary file, and drops any note with a number of its own | exists |
 | source/display.py | How an amount, a date and a vendor type look to the couple. Ordinary code, no AI | exists |
 | source/name_fix.py | Puts right a misspelled vendor name in an answer or in a note of the summary file, by comparing it with the stored names. Ordinary code, no AI | exists |
+| source/number_check.py | Finds numbers in an answer that are in neither the tool's result nor the question, and words a tool's result in Hebrew for when no answer can be shown. Ordinary code, no AI | exists |
 | source/assistant.py | Calls the model: answers the couple's questions. Holds the tool definitions and runs the tool the model chose | exists |
 
 Information flow, in the order main.py runs it:
@@ -120,7 +121,8 @@ in Hebrew:
 - A box for a contract. See "Entering a contract on the page" below.
 - A box for a free question, answered by `answer_question`. Under the
   answer, one small line has the tool that was called and
-  `Answer.name_fixes`, like the `[tool]` line in main.py.
+  `Answer.name_fixes` and `Answer.number_rejections`, like the `[tool]`
+  line in main.py.
 - A button that runs `write_wedding_summary` directly, with no question to
   the model about which tool to use. It shows the summary,
   a button to download the file, and its path in a small line at the end.
@@ -363,6 +365,14 @@ photographer by the stored type; see "Finding a vendor by its role".
 
 `answer_question` never returns an empty string: if the model returns no
 text it raises an error with the finish reason.
+
+It never shows a number the model invented. number_check.py compares the
+numbers in the answer with the tool's result and the question. If one is
+in neither, the same request is sent once more; if that fails too, the
+couple gets a short message and the tool's own figures, worded by code.
+`Answer.number_rejections` counts the answers thrown away. A real amount
+given the wrong meaning passes the check. See design/evaluation.md,
+"Invented numbers are stopped in code".
 
 ### Where each instruction lives
 

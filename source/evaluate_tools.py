@@ -44,9 +44,17 @@ The answers are judged after the code put misspelled vendor names right,
 as the couple reads them. How many it put right, in the answers and in the
 notes of the summary file, is counted at the end of the run, so the model's slips stay visible. check_name_fix() tests that
 code with a fake model.
+
+An answer with an invented number never gets here: answer_question asks
+again, or gives the tool's own figures. So every rejected answer is
+printed in full and counted, to show how often the model slips and
+whether a right answer was rejected. The check in judge() stays, written
+apart from the one in number_check.py, so each can show a fault in the
+other. check_number_check() tests that code with a fake model.
 """
 
 import json
+import logging
 import re
 import sys
 import tempfile
@@ -57,6 +65,7 @@ import source.assistant as assistant
 from source.assistant import answer_question
 from source.budget_tools import NOTES_UNAVAILABLE, get_vendor_details
 from source.models import ContractTerms, Payment, VendorRecord, Wedding
+from source.number_check import NO_WORDING, invented_numbers
 from source.storage import AmbiguousVendorName, find_vendor, save_wedding
 from source.summary_notes import MAX_NOTES
 
@@ -363,18 +372,39 @@ def judge(c: dict, calls: list, answer: str) -> tuple[list[str], list[str]]:
     return problems, warnings
 
 
+class RejectedAnswers(logging.Handler):
+    """Collects what assistant.py logs about the answers it threw away."""
+
+    def __init__(self):
+        super().__init__(logging.INFO)
+        self.texts = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.msg.startswith("answer rejected"):
+            self.texts.append(record.getMessage())
+
+
+rejected = RejectedAnswers()
+
+
 def run_once(path: Path) -> list[tuple[bool, list, str, list, list]]:
     results = []
     for c in CASES:
         save_wedding(c["wedding"], path)
         calls = []
+        rejected.texts.clear()
         try:
-            answer, calls, name_fixes = answer_question(c["question"], path)
+            answer, calls, name_fixes, rejections = answer_question(c["question"], path)
             problems, warnings = judge(c, calls, answer)
             if name_fixes:
                 warnings.append(f"vendor name put right: {name_fixes}")
+            if rejections:
+                warnings.append(f"number check fired: {rejections}")
+            if NO_WORDING in answer:
+                warnings.append("shown the tool's figures, not an answer")
         except Exception as error:  # one broken case must not stop the run
             answer, problems, warnings = "", [f"error: {type(error).__name__}: {error}"[:100]], []
+        warnings += rejected.texts
         results.append((not problems, calls, answer, problems, warnings))
     return results
 
@@ -500,10 +530,126 @@ def check_name_fix() -> bool:
     return all(got == want for _, got, want in checks)
 
 
+def check_number_check() -> bool:
+    """An invented number is found, a number written another way is not, and
+    answer_question asks once more and then gives the tool's own figures.
+    No real model is called."""
+    result = ('{"paid": "15,250 ₪", "left_to_pay": 62750.0, "price": "180.50 ₪", '
+              '"next_due": "1.5.2027", "rule": "14 יום לפני האירוע", '
+              '"payments": [{"paid": true}, {"paid": false}, {"paid": false}]}')
+
+    def invented(answer, question="כמה יעלו 50 מוזמנים?"):
+        return invented_numbers(answer, question, [result])
+
+    checks = [(f"not invented: {name}", invented(text), []) for name, text in [
+        ("copied as it is", "שולם 15,250 ₪, ועוד 14 יום."),
+        ("no comma", "שולם 15250 ₪"),
+        ("a comma the tool did not write", "נשאר 62,750 ₪"),
+        ("a space, and a hard space", "שולם 15 250 ₪, נשאר 62\u00a0750 ₪"),
+        ("other ways to write shekels", "₪15,250, 15,250 ש\"ח, 15,250₪"),
+        ("agorot added or dropped zeros", "15,250.00 ₪ ו-180.5 ₪"),
+        ("a comma or a full stop after it", "שולם 15,250, נשאר 62,750."),
+        ("a direction mark", "שולם \u200f15,250\u200f ₪"),
+        ("bold", "שולם **15,250 ₪**"),
+        ("a number from the question", "אין מידע על 50 מוזמנים"),
+        ("the date in other forms", "1.5.2027, 01/05/2027, 1.5, 1 במאי 2027, ה-1 במאי, 2027"),
+        ("the numbers of a list", "1. סטודיו טל\n2. שפע קייטרינג\n**3.** אולם"),
+        ("two numbers side by side", "14 180.50"),
+        ("a count of what was returned", "יש 3 תשלומים, 2 תשלומים פתוחים"),
+    ]]
+    checks += [(f"not invented: {question} -> {answer}", invented(answer, question), []) for question, answer in [
+        ("הזמנו מאה ועשרים אורחים", "120 אורחים"),
+        ("ואם יבואו חמישים איש?", "50 איש"),
+        ("צלם בשמונת אלפים שקל", "8,000 ₪"),
+        ("תוספת של עשרים וחמישה אלף", "25,000 ₪"),
+        ("אלף שלוש מאות וחמישים", "1,350 ₪"),
+        ("עוד שלוש עשרה מנות", "13 מנות"),
+        ("בין שלושים לארבעים מנות", "30 או 40 מנות"),
+        ("אלפיים וחמש מאות", "2,500 ₪"),
+        ("עשרים אלף או שלושים אלף", "20,000 ₪ או 30,000 ₪"),
+        ("מיליון ומאתיים אלף", "1,200,000 ₪"),
+        ("צלם ב-8 אלף", "8,000 ₪"),
+        ("צלם ב-8,000", "8 אלף ₪"),
+    ]]
+    checks.append(("invented: words are not a licence for other numbers",
+                   invented("100, 20 ו-15 אלף", "הזמנו מאה ועשרים אורחים"), ["100", "20", "15 אלף"]))
+    checks += [(f"invented: {name}", invented(text), want) for name, text, want in [
+        ("the amount the model once rounded", "שולם 15,000 ₪ (15,250 ₪)", ["15,000"]),
+        ("a digit dropped", "שולם 1,525 ₪", ["1,525"]),
+        ("a count of more than was returned", "יש 4 תשלומים", ["4"]),
+        ("a small number that counts nothing returned", "עוד 3 ימים", ["3"]),
+        ("a product", "50 מוזמנים יעלו 9,025 ₪", ["9,025"]),
+        ("another date", "עד 1.6.2027 או 1 ביוני", ["1.6.2027", "1 ביוני"]),
+        ("a list item that opens with an amount", "- 15,000 ₪ שולמו", ["15,000"]),
+    ]]
+
+    good, bad = "שולם 15,250 ₪.", "שולם 15,000 ₪ (15,250 ₪)."
+
+    def answered(*texts, tool="get_budget_status", args="{}"):
+        """The answer, and the requests sent, when the model writes these texts."""
+        call = SimpleNamespace(function=SimpleNamespace(name=tool, arguments=args))
+        left, requests = list(texts), []
+
+        def create(**kwargs):
+            if "tools" in kwargs:
+                message = SimpleNamespace(tool_calls=[call])
+            else:
+                requests.append(json.dumps(kwargs, ensure_ascii=False))
+                message = SimpleNamespace(content=left.pop(0))
+            return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason="stop")])
+
+        real_openai = assistant.OpenAI
+        assistant.OpenAI = lambda: SimpleNamespace(
+            chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / "wedding.json"
+                save_wedding(WEDDING, path)
+                return answer_question("חרגנו מהתקציב?", path), requests
+        finally:
+            assistant.OpenAI = real_openai
+
+    first, requests_1 = answered(good)
+    second, requests_2 = answered(bad, good)
+    neither, requests_3 = answered(bad, bad)
+    silent, _ = answered(bad, None)
+    checks += [
+        ("a right answer is shown at once",
+         (first.text, first.number_rejections, len(requests_1)), (good, 0, 1)),
+        ("a second try that is right is shown",
+         (second.text, second.number_rejections, len(requests_2)), (good, 1, 2)),
+        ("with the very same request", len(set(requests_2)), 1),
+        ("after two, no third try", (neither.number_rejections, len(requests_3)), (2, 2)),
+        ("the invented amount is not shown", "15,000" in neither.text, False),
+        ("a second try with no text gives the figures too",
+         (silent.text == neither.text, silent.number_rejections), (True, 2)),
+    ]
+    # The figures shown instead: every number the tool returned, and no other.
+    for tool, args in [("get_budget_status", {}), ("list_unpaid_payments", {}),
+                       ("get_vendor_details", {"vendor_name": "שפע"}),
+                       ("get_vendor_details", {"vendor_type": "photographer"}),
+                       ("get_vendor_details", {"vendor_name": "בית הגפן"}),
+                       ("get_vendor_details", {"vendor_name": "צלם"}),
+                       ("get_vendor_details", {"vendor_type": "flowers"})]:
+        shown = answered("777", "777", tool=tool, args=json.dumps(args))[0]
+        returned = shown.tool_calls[0].result
+        checks.append((f"the figures of {tool} {json.dumps(args, ensure_ascii=False)}",
+                       (shown.text.startswith(NO_WORDING), numbers(shown.text) ^ numbers(returned)),
+                       (True, set())))
+    print("Numbers in the answer (fake model, no real model called):")
+    for name, got, want in checks:
+        print(f"  {'PASS' if got == want else 'FAIL'}  {name}  (got {got})")
+    print("What the couple reads after two rejected answers:")
+    print("  " + neither.text.replace("\n", "\n  "))
+    return all(got == want for _, got, want in checks)
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     runs = int(sys.argv[1]) if len(sys.argv) > 1 else 3
 
+    logging.getLogger("source.assistant").setLevel(logging.INFO)
+    logging.getLogger("source.assistant").addHandler(rejected)
     all_runs = []
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "wedding.json"
@@ -542,12 +688,15 @@ def main() -> int:
           f"no refusal wording in {count('no refusal')} of {runs * sum(bool(c['warn_any']) for c in CASES)} refusal answers; "
           f"unasked amounts in {count('gives amounts')} of {runs * sum(c['warn_shekels'] for c in CASES)}; "
           f"no question mark in {count('no question mark')}; "
-          f"vendor name put right in {count('vendor name put right')} of {total}.")
+          f"vendor name put right in {count('vendor name put right')} of {total}; "
+          f"number check fired in {count('number check fired')} of {total}, "
+          f"and the tool's figures were shown in {count('shown the tool')}.")
     print()
     lookup_ok = check_vendor_lookup()
     type_ok = check_type_lookup()
     names_ok = check_name_fix()
-    return 0 if always == len(CASES) and lookup_ok and type_ok and names_ok else 1
+    numbers_ok = check_number_check()
+    return 0 if always == len(CASES) and lookup_ok and type_ok and names_ok and numbers_ok else 1
 
 
 if __name__ == "__main__":
