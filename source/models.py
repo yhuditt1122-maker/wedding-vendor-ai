@@ -1,7 +1,7 @@
 """Structured data types used across wedding-vendor-ai modules."""
 
 from dataclasses import dataclass, field
-from typing import Literal, Optional
+from typing import Literal, Optional, Union
 
 from pydantic import BaseModel, Field
 
@@ -112,3 +112,37 @@ class Wedding(BaseModel):
 
     total_budget: Optional[float] = None
     vendors: list[VendorRecord] = Field(default_factory=list)
+
+
+@dataclass
+class VendorSummary:
+    """One vendor as the summary file shows it.
+
+    total and left_to_pay are None when the amount is unknown. total_source
+    is "contract", "couple", or "minimum" for a price per guest times the
+    contract's minimum; None when the total is unknown.
+    """
+
+    name: str
+    vendor_type: Optional[VendorType]
+    total: Optional[float]
+    total_source: Optional[str]
+    paid: float
+    left_to_pay: Optional[float]
+    next_due_date: Optional[str]
+    cancellation_policy: Optional[str]
+    final_count_days_before: Optional[int]
+
+
+@dataclass
+class WeddingSummary:
+    """Everything the summary file shows, before any wording.
+
+    unpaid holds the vendors not paid in full, and those whose amount is
+    unknown.
+    """
+
+    vendors: list[VendorSummary]
+    budget: BudgetStatus
+    conflicts: list[Union[CapacityConflict, CountDeadlineConflict]]
+    unpaid: list[VendorSummary]
