@@ -329,12 +329,19 @@ but "low" misspells vendor names less, in about the same time. The
 measurement is in design/evaluation.md, "Why reasoning_effort is low".
 
 `strict: True` on the tool definitions (all but `get_vendor_details`,
-whose parameters are optional, which strict mode does not allow) and `parallel_tool_calls=False`
-return no error, but the API does not show whether it honours them or
-ignores them silently (it does ignore `tool_choice="none"`, above).
-Nothing here relies on either: the code runs every tool call it
-receives, and a call with a wrong argument fails in the tool function
-rather than passing unnoticed.
+whose parameters are optional, which strict mode does not allow)
+returns no error, but the API does not show whether it honours it or
+ignores it silently (it does ignore `tool_choice="none"`, above). Nothing
+here relies on it: a call with a wrong argument fails in the tool
+function rather than passing unnoticed.
+
+`parallel_tool_calls=False` was seen not to be honoured every time. On 30
+December 2026 three questions that compare vendors were asked three times
+each, and in 1 of the 9 runs the model called two tools: "למי יש מדיניות
+ביטול נוחה יותר, לצלם או לאולם?" gave one `get_vendor_details` call for
+the photographer and one for the hall. The code does not assume one call:
+`answer_question` loops over every call that came back, runs each, and
+gives all the results to the second call. That answer had both policies.
 
 Formatting is code's job. budget_tools.py returns amounts and dates
 already formatted for display ("12,000 ₪", "1.5.2027") by display.py, and the model is
