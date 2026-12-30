@@ -113,8 +113,10 @@ in Hebrew:
   answer, one small line has the tool that was called and
   `Answer.name_fixes`, like the `[tool]` line in main.py.
 - A button that runs `write_wedding_summary` directly, with no question to
-  the model about which tool to use, and shows the path and the notes the
-  tool returns.
+  the model about which tool to use. It shows the notes the tool returns,
+  the summary itself, a button to download the file, and its path in a
+  small line at the end. The summary is worded again by `summary_text`,
+  without the notes, and not read from the file.
 
 It computes nothing and reads nothing out of texts made for people: what
 it shows comes back from the functions as data. If no answer comes back,
