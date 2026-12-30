@@ -3,6 +3,7 @@
 | Module | Responsibility | Status |
 | --- | --- | --- |
 | source/main.py | The terminal interface the couple uses, and the wording of what it prints | exists |
+| app.py | The web page (Gradio): the budget, a free question and the summary file. Only calls the existing code; no entering a contract | exists |
 | source/models.py | Shared types: ContractTerms, VendorType, BudgetStatus, CapacityConflict, CountDeadlineConflict, Payment, VendorRecord, Wedding, VendorSummary, WeddingSummary | exists |
 | source/contract_parser.py | Calls the model: extracts a contract's terms as typed values, and runs the short chat that asks the couple for a missing total | exists |
 | source/budget_engine.py | All budget arithmetic. Ordinary code, no AI | exists |
@@ -63,8 +64,10 @@ Known limits:
 
 The couple asks for a summary in a free question. The model chooses
 `write_wedding_summary`, which writes `summary.txt` beside
-data/wedding.json, replacing the previous one, and returns the path and
-the number of vendors. It is the only tool that writes anything. The
+data/wedding.json, replacing the previous one, and returns the path, the
+number of vendors and the notes. The model that words the answer gets only
+the path and the number; the notes are for whoever shows them, as app.py
+does. It is the only tool that writes anything. The
 file is the couple's data, and data/ is in .gitignore.
 
 1. `summary.build_summary` gathers the data: every vendor, the figures of
@@ -99,6 +102,33 @@ Known limits:
   contract is added; the couple asks for a new one.
 - The model is not told how close a date is. It gets today's date and the
   due dates, and may not count the days between them.
+
+## The web page
+
+app.py, at the project root, is a second way in beside main.py. It shows,
+in Hebrew:
+
+- The figures of `budget_status`, read again on every visit.
+- A box for a free question, answered by `answer_question`. Under the
+  answer, one small line has the tool that was called and
+  `Answer.name_fixes`, like the `[tool]` line in main.py.
+- A button that runs `write_wedding_summary` directly, with no question to
+  the model about which tool to use, and shows the path and the notes the
+  tool returns.
+
+It computes nothing and reads nothing out of texts made for people: what
+it shows comes back from the functions as data. If no answer comes back,
+or the summary file cannot be written, it says so and keeps working.
+
+Known limits:
+
+- A contract cannot be entered there, only in the terminal, and the page
+  says so. The chat about a missing total waits for the couple's reply
+  through terminal input, in the middle of a function call; a page gets
+  each reply as a new request.
+- There is no login, so the page is served to this computer only
+  (127.0.0.1). Nothing is kept between visitors, and Gradio's usage
+  reports and its run history in the browser are turned off.
 
 ## Stored data
 
