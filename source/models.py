@@ -54,8 +54,10 @@ class BudgetStatus:
 
 
 @dataclass
-class Conflict:
-    """A contradiction between two contracts, in numbers only: no wording.
+class CapacityConflict:
+    """One contract charges for more guests than another can seat.
+
+    Names and numbers only: no wording.
 
     extra_cost is None when the caterer's price per guest is unknown.
     """
@@ -67,6 +69,21 @@ class Conflict:
     minimum: int
     gap: int
     extra_cost: Optional[float]
+
+
+@dataclass
+class CountDeadlineConflict:
+    """Two vendors need the final guest count at different times.
+
+    Names and numbers only: no wording. The early vendor's deadline is the
+    binding one. It has the larger number, because the numbers are days
+    before the event.
+    """
+
+    early_vendor_name: str
+    early_days_before: int
+    late_vendor_name: str
+    late_days_before: int
 
 
 class Payment(BaseModel):

@@ -1,10 +1,11 @@
 ﻿import json
+from typing import Union
 
 from source.assistant import answer_question
 from source.budget_engine import budget_status, contract_commitment
 from source.conflicts import find_conflicts
 from source.contract_parser import ask_couple_for_total, extract_contract_terms
-from source.models import Conflict, ContractTerms, VendorRecord
+from source.models import CapacityConflict, ContractTerms, CountDeadlineConflict, VendorRecord
 from source.storage import WEDDING_FILE, load_wedding, set_total_budget, upsert_vendor
 
 
@@ -34,8 +35,13 @@ def fill_missing_total(contract: ContractTerms, contract_text: str, ask_couple) 
         contract.total_amount_source = 'couple'
 
 
-def describe_conflict(conflict: Conflict) -> str:
+def describe_conflict(conflict: Union[CapacityConflict, CountDeadlineConflict]) -> str:
     """Scenario 3: the wording of a conflict; the numbers come from conflicts.py."""
+    if isinstance(conflict, CountDeadlineConflict):
+        return (f'Conflict: {conflict.early_vendor_name} needs the final guest count '
+                f'{conflict.early_days_before} days before the event, '
+                f'but {conflict.late_vendor_name} only {conflict.late_days_before} days before: '
+                f'the count must be final {conflict.early_days_before} days before the event')
     if conflict.extra_cost is None:
         cost = 'extra cost UNKNOWN (no price per guest in the contract)'
     else:

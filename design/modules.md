@@ -3,10 +3,10 @@
 | Module | Responsibility | Status |
 | --- | --- | --- |
 | source/main.py | The terminal interface the couple uses, and the wording of what it prints | exists |
-| source/models.py | Shared types: ContractTerms, VendorType, BudgetStatus, Conflict, Payment, VendorRecord, Wedding | exists |
+| source/models.py | Shared types: ContractTerms, VendorType, BudgetStatus, CapacityConflict, CountDeadlineConflict, Payment, VendorRecord, Wedding | exists |
 | source/contract_parser.py | Calls the model: extracts a contract's terms as typed values, and runs the short chat that asks the couple for a missing total | exists |
 | source/budget_engine.py | All budget arithmetic. Ordinary code, no AI | exists |
-| source/conflicts.py | Finds contradictions between the vendors' contracts and returns numbers only. Ordinary code, no AI | exists for a caterer's minimum over a hall's capacity; NOT IMPLEMENTED: the final-count dates in scenario 3 |
+| source/conflicts.py | Finds contradictions between the vendors' contracts and returns numbers only. Ordinary code, no AI | exists |
 | source/storage.py | Saves and reads the wedding (budget, vendors, payments) in data/wedding.json | exists |
 | source/budget_tools.py | The three functions the model may choose from: budget status, one vendor's details, what is left to pay. Ordinary code, never calls the model | exists |
 | source/assistant.py | Calls the model: answers the couple's questions. Holds the tool definitions and runs the tool the model chose | exists |
@@ -30,6 +30,30 @@ module is ordinary deterministic code. Budget figures come only from
 budget_engine.py, and the gap and extra cost of a conflict only from
 conflicts.py; the model never computes a number.
 
+## Conflicts between contracts
+
+conflicts.find_conflicts looks for two kinds, each with its own type. It
+returns names and numbers; the wording is in main.py.
+
+- `CapacityConflict`: the largest minimum of guests is more than the
+  smallest capacity.
+- `CountDeadlineConflict`: vendors need the final guest count at
+  different times. `final_count_days_before` counts days before the
+  event, so the binding deadline, the earliest, is the largest number:
+  21 days before comes before 14. One vendor with a deadline, or equal
+  deadlines, are no conflict.
+
+Known limits:
+
+- There is at most one conflict of each kind. With three count deadlines
+  the earliest and the latest are reported, and the one between them is
+  not named. The binding deadline is still the right one.
+- A vendor stored before `final_count_days_before` existed has none, so
+  it takes no part in this check until its contract is entered again.
+- A month is taken as 30 days (see contract_parser.py). No wedding date
+  is stored, so deadlines are compared in days and never as calendar
+  dates, and a count deadline given as a calendar date is not compared.
+
 ## Stored data
 
 The couple's data is one thing, a wedding, so it is one object in one
@@ -42,8 +66,8 @@ file: data/wedding.json at the project root.
 
 One file means one load and one save, so the budget and the vendors can
 never be half updated against each other. Fields the wedding gains later
-go in this object, not in a new file. No guest count is stored: the part
-of scenario 3 that is implemented works without one. The file is the
+go in this object, not in a new file. No guest count is stored: scenario
+3 works without one. The file is the
 couple's data, so data/ is in .gitignore; save_wedding creates the folder
 when it is missing.
 
