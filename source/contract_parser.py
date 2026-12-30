@@ -1,6 +1,7 @@
 """Every call to the model: contract extraction, and the short chat that
 asks the couple for a total the contract does not state."""
 
+from dataclasses import dataclass
 from typing import Callable, Literal, Optional
 
 from dotenv import load_dotenv
@@ -137,43 +138,89 @@ def first_question(vendor_name: Optional[str]) -> str:
     return f"כמה אתם צפויים לשלם בסך הכול {to}{vendor_name}?"
 
 
-def ask_couple_for_total(
-    contract: ContractTerms,
-    contract_text: str,
-    ask_couple: Callable[[str], str],
-) -> Optional[float]:
-    """Run the bounded chat; return the couple's stated total, or None.
+@dataclass
+class ChatStep:
+    """What the chat needs next: a question for the couple, or its end.
 
-    ask_couple shows a question and returns the couple's reply. The whole
-    history goes with every call, so a clarifying question has its context.
+    status is "question" with a question, "total" with a total_amount, or
+    "unknown". After the last two the chat is over.
+    """
+
+    status: Literal["question", "total", "unknown"]
+    question: Optional[str] = None
+    total_amount: Optional[float] = None
+
+
+class AmountChat:
+    """The bounded chat about a missing total, one step at a time.
+
+    first_step gives the first question, and next_step takes the couple's
+    reply and gives what comes next. Nothing here waits for the couple, so
+    the same chat serves the terminal and a page. The object holds only the
+    messages and the number of questions asked, so a page can keep it
+    between requests.
+
+    The whole history goes with every call, so a clarifying question has
+    its context.
 
     The couple is always asked at least once. The prompt says so, but the
     model sometimes ends the chat on its first turn, so the code enforces
     it: until a question was asked, anything but a question is replaced by
     first_question. That question counts towards MAX_QUESTIONS.
     """
-    client = OpenAI()
-    vendor = contract.vendor_name or "this vendor"
-    messages = [
-        {"role": "system", "content": CHAT_PROMPT},
-        {"role": "user", "content": f"Contract with {vendor}:\n{contract_text}"},
-    ]
-    questions_asked = 0
-    while True:
-        response = client.chat.completions.parse(
-            model=MODEL, messages=messages, response_format=AmountChatTurn
+
+    def __init__(self, contract: ContractTerms, contract_text: str):
+        self.vendor_name = contract.vendor_name
+        self.questions_asked = 0
+        self.messages = [
+            {"role": "system", "content": CHAT_PROMPT},
+            {"role": "user", "content": f"Contract with {contract.vendor_name or 'this vendor'}:\n{contract_text}"},
+        ]
+
+    def first_step(self) -> ChatStep:
+        """The first question; always a question."""
+        return self._ask_model()
+
+    def next_step(self, reply: str) -> ChatStep:
+        """What follows the couple's reply to the last question.
+
+        An empty reply ends the chat, and the model is not called.
+        """
+        reply = reply.strip()
+        if not reply:
+            return ChatStep("unknown")
+        self.messages.append({"role": "user", "content": reply})
+        return self._ask_model()
+
+    def _ask_model(self) -> ChatStep:
+        response = OpenAI().chat.completions.parse(
+            model=MODEL, messages=self.messages, response_format=AmountChatTurn
         )
         turn = response.choices[0].message.parsed
         question = turn.question if turn is not None and turn.status == "ask" else None
-        if questions_asked == 0:
-            question = question or first_question(contract.vendor_name)
-        elif turn is not None and turn.status == "answered":
-            return turn.total_amount
-        if not question or questions_asked >= MAX_QUESTIONS:
-            return None
-        reply = ask_couple(question).strip()
-        questions_asked += 1
-        if not reply:
-            return None
-        messages.append({"role": "assistant", "content": question})
-        messages.append({"role": "user", "content": reply})
+        if self.questions_asked == 0:
+            question = question or first_question(self.vendor_name)
+        elif turn is not None and turn.status == "answered" and turn.total_amount is not None:
+            return ChatStep("total", total_amount=turn.total_amount)
+        if not question or self.questions_asked >= MAX_QUESTIONS:
+            return ChatStep("unknown")
+        self.questions_asked += 1
+        self.messages.append({"role": "assistant", "content": question})
+        return ChatStep("question", question=question)
+
+
+def ask_couple_for_total(
+    contract: ContractTerms,
+    contract_text: str,
+    ask_couple: Callable[[str], str],
+) -> Optional[float]:
+    """Run the whole chat; return the couple's stated total, or None.
+
+    ask_couple shows a question and returns the couple's reply. The rules
+    of the chat are in AmountChat.
+    """
+    chat = AmountChat(contract, contract_text)
+    step = chat.first_step()
+    while step.status == "question":
+        step = chat.next_step(ask_couple(step.question))
+    return step.total_amount

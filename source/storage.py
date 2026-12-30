@@ -95,6 +95,22 @@ def _find_similar_vendor(wedding: Wedding, name: str) -> Optional[VendorRecord]:
     return matches[0] if matches else None
 
 
+def similar_vendor_name(wedding: Wedding, name: Optional[str]) -> Optional[str]:
+    """The stored name to ask the couple about before saving under this name.
+
+    None when there is nothing to ask: the name is stored exactly, no stored
+    name is similar, or several are. upsert_vendor asks by this same rule,
+    so a caller can ask first and pass it the answer.
+    """
+    if not name or find_vendor(wedding, name) is not None:
+        return None
+    try:
+        similar = _find_similar_vendor(wedding, name)
+    except AmbiguousVendorName:
+        return None
+    return similar.terms.vendor_name if similar is not None else None
+
+
 def _merge_terms(stored: ContractTerms, new: ContractTerms) -> ContractTerms:
     """The stored terms updated with every new value that is not None.
 
@@ -153,12 +169,9 @@ def upsert_vendor(
     wedding = load_wedding(path)
     record = find_vendor(wedding, terms.vendor_name)
     if record is None and confirm_same_vendor is not None:
-        try:
-            similar = _find_similar_vendor(wedding, terms.vendor_name)
-        except AmbiguousVendorName:
-            similar = None
-        if similar is not None and confirm_same_vendor(similar.terms.vendor_name):
-            record = similar
+        similar = similar_vendor_name(wedding, terms.vendor_name)
+        if similar is not None and confirm_same_vendor(similar):
+            record = find_vendor(wedding, similar)
     if record is None:
         payments = []
         if terms.paid_amount is not None and terms.paid_amount > 0:
