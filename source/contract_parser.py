@@ -41,7 +41,11 @@ a value: if a term is not stated explicitly, return null for it.
   get the final number of guests. Fill it only if the contract explicitly
   states such a deadline; if not, return null. A payment or cancellation
   deadline is not a guest count deadline: never infer one from it.
-Copy numbers as written. Do not multiply, add or fill in any value.
+  The value is always in whole days, also when the contract uses another
+  unit: a week is 7, two weeks are 14, a month is 30. This change of unit
+  is the only conversion you may make.
+Copy numbers as written. Apart from that one conversion, do not multiply,
+add or fill in any value.
 Amounts are plain numbers in the contract's currency, without symbols."""
 
 

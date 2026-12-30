@@ -129,6 +129,10 @@ CASES = [
      "The total price is 27,000 NIS. The balance is due 20 days before the event. "
      "Cancellation up to 45 days before the event: full refund.",
      expect(total=27000, capacity=280)),
+    ("count deadline", "stated in months, not in days",
+     "'פינת הטאבון' – עמדת פיצות ופסטה לאירוע, 95 ש\"ח למנה, לפחות 130 מנות. "
+     "את הכמות הסופית של האורחים יש לעדכן חודש לפני האירוע.",
+     expect(per_guest=95, minimum=130, count_days=30)),
 ]
 
 
