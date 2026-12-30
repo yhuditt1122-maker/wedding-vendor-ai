@@ -1,4 +1,5 @@
-"""Evaluation set for entering a contract on the web page (app.py).
+"""Evaluation set for what the couple enters on the web page (app.py): a
+contract and the total budget.
 
 Run from the project root:  python -m source.evaluate_app
 
@@ -198,6 +199,30 @@ def boxes_edited() -> list[tuple]:
     ]
 
 
+def total_budget() -> list[tuple]:
+    with Page(DJ) as page:
+        app.WEDDING_FILE.unlink()  # a couple that starts from nothing
+        empty = app.stored_budget(), "תקציב:** לא הוזן" in app.budget_text()
+        app.save_budget(120000)
+        first = app.stored_budget(), "תקציב:** 120,000 ₪" in app.budget_text()
+    with Page(DJ, vendors=[stored_caterer()]) as page:
+        before = app.stored_budget()
+        refused = []
+        for wrong in (None, 0, -5):
+            app.save_budget(wrong)
+            refused.append(app.stored_budget())
+        app.save_budget(40000)
+        return [
+            ("no file yet: an empty box, and no budget shown", empty, (None, True)),
+            ("the first budget is stored and shown", first, (120000, True)),
+            ("the box shows the stored budget", before, 90000),
+            ("empty, zero and negative change nothing", refused, [90000] * 3),
+            ("a new budget replaces the old one", app.stored_budget(), 40000),
+            ("an overrun is shown at once", "חריגה מהתקציב:** 5,000 ₪" in app.budget_text(), True),
+            ("the vendors are untouched", load_wedding(app.WEDDING_FILE).vendors, [stored_caterer()]),
+        ]
+
+
 def calls_fail() -> list[tuple]:
     error = OpenAIError("no connection")
     with Page(DJ, [question("מה הסכום?"), error, total(4500)]) as page:
@@ -226,6 +251,7 @@ CASES = [
     ("a similar stored vendor, declined", similar_declined),
     ("the name changed after the question about a similar vendor", name_changed_after_asking),
     ("the name and the total edited in the boxes", boxes_edited),
+    ("setting the total budget", total_budget),
     ("a call to the model fails", calls_fail),
 ]
 

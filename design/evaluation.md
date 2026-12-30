@@ -207,14 +207,15 @@ reformatted amount, and a count of portions given as money, all dropped;
 misspelled vendor names, put right and counted; and a model that fails or gives nothing usable, where the file is still
 written and says so.
 
-## Entering a contract on the web page
+## Entering data on the web page
 
 `source/evaluate_app.py` uses no browser and no API. It calls the page's
 steps as the buttons do, with a fake model and a temporary file: a missing
 total answered directly, an ambiguous answer that leads to a clarifying
 question, the question cap, a similar stored vendor confirmed and
 declined, a name changed after that question, edits in the two boxes, and
-a call to the model that fails.
+a call to the model that fails. One more case sets the total budget: from
+nothing, over a stored one, and with amounts that are refused.
 
 ```
 python -m source.evaluate_app

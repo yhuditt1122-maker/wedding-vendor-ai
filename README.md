@@ -15,14 +15,13 @@ project root:
 
     "C:\Users\user\AppData\Local\Programs\Thonny\python.exe" -m source.main
 
-There is also a web page, with the budget, a box for a contract, a box for
-a free question and a button that writes the summary file:
+There is also a web page, where the couple can set the total budget, enter
+a contract, ask a free question and write the summary file:
 
     "C:\Users\user\AppData\Local\Programs\Thonny\python.exe" app.py
 
 It prints an address, usually http://127.0.0.1:7860, to open in a browser
-on this computer; Ctrl+C stops it. The total budget can be set only
-from the terminal.
+on this computer; Ctrl+C stops it.
 
 If installing the packages fails with CERTIFICATE_VERIFY_FAILED, have pip
 use the certificates Windows trusts:

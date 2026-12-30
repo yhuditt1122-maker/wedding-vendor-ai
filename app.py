@@ -1,4 +1,4 @@
-"""The web page: the budget, entering a contract, a free question, and the
+"""The web page: the budget, entering a contract, a free question and the
 summary file.
 
 Run from the project root:  python app.py  (which python: see README.md)
@@ -33,7 +33,7 @@ from source.conflicts import find_conflicts
 from source.contract_parser import AmountChat, extract_contract_terms
 from source.display import TYPE_IN_HEBREW, next_due, shekels
 from source.models import ContractTerms
-from source.storage import WEDDING_FILE, load_wedding, similar_vendor_name, upsert_vendor
+from source.storage import WEDDING_FILE, load_wedding, set_total_budget, similar_vendor_name, upsert_vendor
 from source.summary import build_summary, conflict_line, summary_text
 
 CSS = """
@@ -68,6 +68,26 @@ def budget_text() -> str:
                      + " (לא נכללים בהתחייבויות, בנשאר לשלם וביתרה)."
                      + " מה ששולם להם כן נכלל בשולם.")
     return "\n".join(lines)
+
+
+def stored_budget() -> Optional[float]:
+    """The total budget for its box; None, an empty box, if none was set."""
+    return load_wedding(WEDDING_FILE).total_budget
+
+
+def save_budget(total: Optional[float]) -> str:
+    """Store the total budget and return what to tell the couple.
+
+    An empty box or an amount that is not positive changes nothing.
+    """
+    if total is None or total <= 0:
+        return "כתבו תקציב גדול מאפס. התקציב השמור לא השתנה."
+    try:
+        set_total_budget(total, WEDDING_FILE)
+    except OSError as error:
+        print(f"Budget not saved: {error}")
+        return "לא הצלחנו לשמור את התקציב. אפשר לנסות שוב."
+    return f"התקציב נשמר: {shekels(total)}."
 
 
 # --- Entering a contract, one step for each click --------------------------
@@ -256,7 +276,12 @@ with gr.Blocks(title="ספקי החתונה", analytics_enabled=False, delete_ca
 
     gr.Markdown("## תמונת התקציב", rtl=True)
     budget = gr.Markdown(rtl=True)
-    page.load(budget_text, outputs=budget)
+    budget_box = gr.Number(label="תקציב כולל בש\"ח", elem_classes="total")
+    budget_button = gr.Button("שמור תקציב")
+    budget_message = gr.Markdown(rtl=True)
+    page.load(lambda: (budget_text(), stored_budget()), outputs=[budget, budget_box])
+    gr.on([budget_button.click, budget_box.submit],
+          lambda total: (save_budget(total), budget_text()), budget_box, [budget_message, budget])
 
     gr.Markdown("## הוספת חוזה", rtl=True)
     draft_state = gr.State(None)

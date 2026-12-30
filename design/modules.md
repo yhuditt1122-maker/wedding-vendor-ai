@@ -109,6 +109,11 @@ app.py, at the project root, is a second way in beside main.py. It shows,
 in Hebrew:
 
 - The figures of `budget_status`, read again on every visit.
+- A box with the stored total budget, always shown and empty if none was
+  set, and a button that saves it with `storage.set_total_budget`. So the
+  couple can start from nothing there. An empty box, zero or a negative
+  amount is refused and changes nothing. The terminal asks for the budget
+  only when none is stored, so a stored one is changed on the page.
 - A box for a contract. See "Entering a contract on the page" below.
 - A box for a free question, answered by `answer_question`. Under the
   answer, one small line has the tool that was called and
@@ -125,7 +130,6 @@ or the summary file cannot be written, it says so and keeps working.
 
 Known limits:
 
-- The total budget cannot be set there, only in the terminal.
 - If the vendor is saved while the chat about its total is still open,
   the chat ends and the total is stored as it stands in its box; an empty
   box is an unknown amount.
