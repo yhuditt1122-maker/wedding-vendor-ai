@@ -5,7 +5,9 @@ the same value the same way. Ordinary code, no AI; nothing is computed.
 """
 
 from datetime import date
-from typing import Optional
+from typing import Optional, Union
+
+from source.models import ContractTerms, VendorSummary
 
 # The stored types as the couple reads them, so the model copies a Hebrew
 # word and never shows or translates an internal value.
@@ -37,3 +39,8 @@ def israeli_date(iso: Optional[str]) -> Optional[str]:
     except ValueError:
         return iso
     return f"{d.day}.{d.month}.{d.year}"
+
+
+def next_due(vendor: Union[ContractTerms, VendorSummary]) -> Optional[str]:
+    """When the next payment is due: the date, or else the contract's own words."""
+    return israeli_date(vendor.next_due_date) or vendor.next_due_rule

@@ -5,13 +5,18 @@ Run from the project root:  python -m source.evaluate
 Each case is a contract text and the number fields we expect. The check is
 automatic: field against field, no model judges the result. A field
 expected to be None must come back None, so an invented number fails.
-vendor_type is checked where a case gives one; elsewhere the expected
-column shows "-" and the value that came back is printed but not judged.
+vendor_type, and when the next payment is due, are checked where a case
+gives them; elsewhere the expected column shows "-" and the value that
+came back is printed but not judged.
+check_date_wins() is a separate test with no real model: a fake model
+that returns a due date and a due rule proves the code keeps the date.
 """
 
 import sys
+from types import SimpleNamespace
 from typing import Optional
 
+import source.contract_parser as parser
 from source.contract_parser import extract_contract_terms
 
 FIELDS = ("total_amount", "price_per_guest", "minimum_guests", "capacity", "final_count_days_before")
@@ -24,7 +29,11 @@ SHORT = {
 }
 
 
-def expect(total=None, per_guest=None, minimum=None, capacity=None, vendor_type=None, count_days=None) -> dict:
+def expect(total=None, per_guest=None, minimum=None, capacity=None, vendor_type=None, count_days=None,
+           due=None) -> dict:
+    """due is (next_due_date, next_due_rule). The rule is compared as a part
+    of what came back: the contract's words, with or without what is
+    around them."""
     return {
         "total_amount": total,
         "price_per_guest": per_guest,
@@ -32,6 +41,7 @@ def expect(total=None, per_guest=None, minimum=None, capacity=None, vendor_type=
         "capacity": capacity,
         "vendor_type": vendor_type,  # None: not checked
         "final_count_days_before": count_days,
+        "due": due,  # None: not checked
     }
 
 
@@ -133,6 +143,22 @@ CASES = [
      "'פינת הטאבון' – עמדת פיצות ופסטה לאירוע, 95 ש\"ח למנה, לפחות 130 מנות. "
      "את הכמות הסופית של האורחים יש לעדכן חודש לפני האירוע.",
      expect(per_guest=95, minimum=130, count_days=30)),
+
+    # --- When the next payment is due ---
+    ("payment due", "a term with no calendar date",
+     "'קול ששון' – הקלטת ברכות מהאורחים ועריכת סרטון. מחיר: 3,400 ש\"ח. מקדמה "
+     "של 400 ש\"ח שולמה. היתרה תשולם 14 יום לפני האירוע. ביטול עד 30 יום לפני "
+     "האירוע ללא תשלום.",
+     expect(total=3400, due=(None, "14 יום לפני האירוע"))),
+    ("payment due", "a term and a calendar date: the date wins",
+     "Silver Fern Rentals will supply 30 tables and 300 chairs for 8,600 NIS. A "
+     "deposit of 1,000 NIS was paid. The balance is due 14 days before the "
+     "event, on 18 May 2027.",
+     expect(total=8600, due=("2027-05-18", None))),
+    ("payment due", "no payment term, only a cancellation deadline",
+     "Agreement with Lantern Lane for hanging lights in the garden, 5,200 NIS in "
+     "total. Cancellation up to 21 days before the event is free of charge.",
+     expect(total=5200, due=(None, None))),
 ]
 
 
@@ -142,13 +168,39 @@ def same(expected: Optional[float], got: Optional[float]) -> bool:
     return abs(float(expected) - float(got)) < 0.01
 
 
+def same_due(expected: tuple, got: tuple) -> bool:
+    (want_date, want_rule), (got_date, got_rule) = expected, got
+    if want_rule is None or got_rule is None:
+        return expected == got
+    return want_date == got_date and want_rule in got_rule
+
+
 def show(values: dict) -> str:
     def fmt(v):
         if v is None:
             return "None"
         return f"{float(v):g}"
     amounts = " ".join(f"{SHORT[f]}={fmt(values[f])}" for f in FIELDS)
-    return f"{amounts} type={values['vendor_type'] or '-'}"
+    due = "-" if values["due"] is None else values["due"][0] or values["due"][1] or "None"
+    return f"{amounts} type={values['vendor_type'] or '-'} due={due}"
+
+
+def check_date_wins() -> bool:
+    """A fake model returns a date and a rule: only the date may be kept."""
+    terms = parser.ExtractedTerms(vendor_type="other", next_due_date="2027-05-18",
+                                  next_due_rule="14 days before the event")
+    response = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(parsed=terms))])
+    fake = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(parse=lambda **_: response)))
+    real_openai = parser.OpenAI
+    parser.OpenAI = lambda: fake
+    try:
+        contract = extract_contract_terms("Fake contract.")
+    finally:
+        parser.OpenAI = real_openai
+    got = (contract.next_due_date, contract.next_due_rule)
+    ok = got == ("2027-05-18", None)
+    print(f"{'PASS' if ok else 'FAIL'}  a date and a rule together: the date is kept (fake model)  (got {got})")
+    return ok
 
 
 def main() -> int:
@@ -162,6 +214,9 @@ def main() -> int:
             got["vendor_type"] = terms.vendor_type
             if expected["vendor_type"] not in (None, terms.vendor_type):
                 wrong.append("type")
+            got["due"] = (terms.next_due_date, terms.next_due_rule)
+            if expected["due"] is not None and not same_due(expected["due"], got["due"]):
+                wrong.append("due")
             result = "PASS" if not wrong else "FAIL: " + ", ".join(wrong)
             got_text = show(got)
         except Exception as error:  # one broken case must not stop the run
@@ -179,7 +234,8 @@ def main() -> int:
     passed = sum(r[5] == "PASS" for r in rows)
     print()
     print(f"Passed {passed} of {len(rows)} cases.")
-    return 0 if passed == len(rows) else 1
+    date_wins = check_date_wins()
+    return 0 if passed == len(rows) and date_wins else 1
 
 
 if __name__ == "__main__":

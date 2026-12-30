@@ -32,6 +32,9 @@ class ContractTerms:
     vendor_type: Optional[VendorType] = None
     # How many days before the event the vendor needs the final guest count.
     final_count_days_before: Optional[int] = None
+    # The next payment's due term as the contract words it ("14 days before
+    # the event"), only when there is no next_due_date: never both.
+    next_due_rule: Optional[str] = None
 
 
 @dataclass
@@ -87,12 +90,13 @@ class CountDeadlineConflict:
 
 
 class Payment(BaseModel):
-    """One payment to a vendor, recorded as given. Nothing here is computed."""
+    """One payment to a vendor, recorded as given. Nothing here is computed.
+
+    When the next payment is due is in ContractTerms, not here.
+    """
 
     amount: float
     description: str = Field(description="What the payment is for, e.g. deposit on signing")
-    due_date: Optional[str] = Field(None, description="YYYY-MM-DD, only if a calendar date is known")
-    due_rule: Optional[str] = Field(None, description="The due term as the contract words it")
     paid: bool = False
 
 
@@ -130,6 +134,7 @@ class VendorSummary:
     paid: float
     left_to_pay: Optional[float]
     next_due_date: Optional[str]
+    next_due_rule: Optional[str]
     cancellation_policy: Optional[str]
     final_count_days_before: Optional[int]
 

@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Optional
 
 from source.budget_engine import budget_status, vendor_left_to_pay
-from source.display import TYPE_IN_HEBREW, israeli_date, shekels
+from source.display import TYPE_IN_HEBREW, next_due, shekels
 from source.models import Payment
 from source.storage import WEDDING_FILE, AmbiguousVendorName, find_vendor, load_wedding
 from source.summary import SUMMARY_FILE, build_summary, summary_text, write_summary
@@ -33,8 +33,6 @@ def _payment(payment: Payment) -> dict:
     return {
         "description": payment.description,
         "amount": shekels(payment.amount),
-        "due_date": israeli_date(payment.due_date),
-        "due_rule": payment.due_rule,
         "paid": payment.paid,
     }
 
@@ -127,7 +125,7 @@ def get_vendor_details(
         "price_per_guest": shekels(terms.price_per_guest),
         "minimum_guests": terms.minimum_guests,
         "capacity": terms.capacity,
-        "next_due_date": israeli_date(terms.next_due_date),
+        "next_due": next_due(terms),
         # The parser summarises the clause in one sentence; it is not a quote.
         "cancellation_policy_summary": terms.cancellation_policy,
         "payments": [_payment(p) for p in record.payments],
@@ -153,7 +151,7 @@ def list_unpaid_payments(path: Path = WEDDING_FILE) -> list[dict]:
             "vendor_name": record.terms.vendor_name,
             "amount_known": left is not None,
             "left_to_pay": shekels(left),
-            "next_due_date": israeli_date(record.terms.next_due_date),
+            "next_due": next_due(record.terms),
         })
     return unpaid
 

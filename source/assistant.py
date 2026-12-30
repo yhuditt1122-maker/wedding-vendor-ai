@@ -124,8 +124,9 @@ TOOLS = [
         "function": {
             "name": "get_vendor_details",
             "description": (
-                "One vendor's contract terms, what is left to pay it, and its payments "
-                "(amount, description, due date or due rule, and whether paid). For "
+                "One vendor's contract terms, what is left to pay it and when the next "
+                "payment is due, and its payments (amount, description, and whether "
+                "paid). For "
                 "questions about one vendor. Fill exactly one parameter: vendor_name "
                 "when the couple named the vendor (סטודיו טל), vendor_type when they "
                 "said only a role (הצלם, האולם, הדי ג'יי, הקייטרינג). A part of a name "
@@ -166,7 +167,7 @@ TOOLS = [
             "name": "list_unpaid_payments",
             "description": (
                 "Every vendor not yet paid in full: what is left to pay it (its "
-                "total less what was paid) and the next due date in its contract. "
+                "total less what was paid) and when its contract says that is due. "
                 "Vendors whose total is unknown are listed too, with no amount. "
                 "For questions about what is still owed or who is still unpaid "
                 "across vendors."

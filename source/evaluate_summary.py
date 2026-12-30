@@ -205,6 +205,15 @@ def notes_fail() -> list[tuple]:
     ]
 
 
+def due_rule_is_shown() -> list[tuple]:
+    text = written(Wedding(vendors=[VendorRecord(terms=ContractTerms(
+        PHOTOGRAPHER, 9000, None, None, None, next_due_rule="14 יום לפני האירוע"))]))
+    return [
+        ("in the vendor's block", "מועד התשלום הבא: 14 יום לפני האירוע" in vendor_block(text, PHOTOGRAPHER), True),
+        ("in what is left to pay", f"- {PHOTOGRAPHER}: 9,000 ₪, 14 יום לפני האירוע" in text, True),
+    ]
+
+
 # Each case returns (check, got, expected) tuples.
 CASES = [
     ("four vendors, one with no amount: every vendor is there", every_vendor),
@@ -213,6 +222,7 @@ CASES = [
     ("unpaid matches the model's tool", unpaid_matches_the_tool),
     ("over budget", over_budget),
     ("an empty wedding", nothing_saved),
+    ("a due term with no date", due_rule_is_shown),
     ("a model that writes seven notes", notes_are_capped),
     ("a model that writes numbers of its own", invented_numbers_are_dropped),
     ("a model that gives no usable notes", notes_fail),

@@ -93,6 +93,24 @@ def other_does_not_erase_type() -> list[tuple]:
     ]
 
 
+def date_wins_over_rule() -> list[tuple]:
+    def due_after(*terms):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "wedding.json"
+            for date, rule in terms:
+                upsert_vendor(ContractTerms(STORED, None, None, date, None, next_due_rule=rule), path)
+            saved = load_wedding(path).vendors[0].terms
+            return saved.next_due_date, saved.next_due_rule
+
+    rule = "שבוע לפני האירוע"
+    return [
+        ("a new date clears a stored rule", due_after((None, rule), (DUE, None)), (DUE, None)),
+        ("a new rule keeps a stored date", due_after((DUE, None), (None, rule)), (DUE, None)),
+        ("a rule is stored when there is no date", due_after((None, None), (None, rule)), (None, rule)),
+        ("no new term keeps the stored rule", due_after((None, rule), (None, None)), (None, rule)),
+    ]
+
+
 # Each case returns (check, got, expected) tuples.
 CASES = [
     ("same words in another order, confirmed", confirmed),
@@ -100,6 +118,7 @@ CASES = [
     ("same words in another order, no confirm_same_vendor", no_confirm_function),
     ("update with cancellation_policy=None", none_does_not_erase),
     ("update with vendor_type=other", other_does_not_erase_type),
+    ("update with a due date over a due rule, and back", date_wins_over_rule),
 ]
 
 

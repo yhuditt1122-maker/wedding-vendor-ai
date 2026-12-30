@@ -18,7 +18,7 @@ from source.budget_engine import (
     vendor_left_to_pay,
 )
 from source.conflicts import find_conflicts
-from source.display import TYPE_IN_HEBREW, israeli_date, shekels
+from source.display import TYPE_IN_HEBREW, israeli_date, next_due, shekels
 from source.models import (
     BudgetStatus,
     CapacityConflict,
@@ -59,6 +59,7 @@ def _vendor_summary(record: VendorRecord) -> VendorSummary:
         paid=paid_to_vendor(record),
         left_to_pay=vendor_left_to_pay(record),
         next_due_date=terms.next_due_date,
+        next_due_rule=terms.next_due_rule,
         cancellation_policy=terms.cancellation_policy,
         final_count_days_before=terms.final_count_days_before,
     )
@@ -123,8 +124,9 @@ def _conflict_line(conflict: Union[CapacityConflict, CountDeadlineConflict]) -> 
 
 def _unpaid_line(vendor: VendorSummary) -> str:
     amount = shekels(vendor.left_to_pay) or "סכום לא ידוע"
-    due = israeli_date(vendor.next_due_date)
-    return f"- {vendor.name}: {amount}, " + (f"עד {due}" if due else "מועד לא ידוע")
+    due = next_due(vendor) or "מועד לא ידוע"
+    # "עד" fits a date only: a rule is the contract's own wording.
+    return f"- {vendor.name}: {amount}, " + (f"עד {due}" if vendor.next_due_date else due)
 
 
 def _vendor_lines(vendor: VendorSummary) -> list[str]:
@@ -137,7 +139,7 @@ def _vendor_lines(vendor: VendorSummary) -> list[str]:
         f"  סכום כולל: {total}{SOURCE_IN_HEBREW.get(vendor.total_source, '')}",
         f"  שולם: {shekels(vendor.paid)}",
         f"  נשאר לשלם: {shekels(vendor.left_to_pay) or UNKNOWN_AMOUNT}",
-        f"  מועד התשלום הבא: {israeli_date(vendor.next_due_date) or 'לא ידוע'}",
+        f"  מועד התשלום הבא: {next_due(vendor) or 'לא ידוע'}",
         f"  מספר אורחים סופי: {NOT_STATED if days is None else _days_before(days)}",
         f"  מדיניות ביטול (תקציר): {vendor.cancellation_policy or NOT_STATED}",
     ]

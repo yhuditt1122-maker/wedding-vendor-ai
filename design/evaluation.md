@@ -22,8 +22,17 @@ skipped empty fields would let that through.
 `vendor_type` is compared where a case gives one. In the other cases the
 type that came back is printed and not judged.
 
-Vendor names, dates and cancellation terms are not checked yet. They are
-free text, and comparing them needs rules we have not written.
+When the next payment is due is compared where a case gives it. A date
+must be equal. A term in the contract's words is right if it holds the
+words the case expects, because the model may copy a little more around
+them. In the other cases what came back is printed and not judged.
+
+`check_date_wins()` runs with a fake model that returns both a date and a
+term. Only the date may be kept. The real model follows the prompt, so
+its cases alone would not prove that the code enforces this.
+
+Vendor names and cancellation terms are not checked yet. They are free
+text, and comparing them needs rules we have not written.
 
 ## Rules for the set
 
@@ -45,6 +54,7 @@ free text, and comparing them needs rules we have not written.
 | Misleading | A Hebrew venue contract with a capacity of 300 people and a 5,000 NIS deposit, the balance set by the final guest count. Expected: `capacity` 300, `final_count_days_before` 14 (the text says "שבועיים"), everything else `None`. | 300 looks like a minimum and 5,000 looks like a total. Neither is. Reading capacity as a minimum would later make the venue look like it contradicts the caterer when it does not (scenario 3). |
 | Vendor type | A photographer, a caterer and a venue, the three kinds in scenario 1's table, in new contracts that describe the service without naming the kind. | The type is a classification, so the model must recognise the kind from what the vendor does, not copy a word. |
 | Count deadline | A Hebrew caterer that needs the final guest count 12 days before the event and the balance 5 days before. An English venue with only a payment deadline and a cancellation deadline, both in days before the event. A Hebrew food stand that needs the count "חודש לפני האירוע", expected as 30. | The first has two deadlines and only one is for the guest count. The second must give `None`: a payment or cancellation deadline read as a count deadline would later raise a conflict that does not exist. The third checks the unit: the value is always in whole days, and the prompt says so (a week is 7, two weeks are 14, a month is 30), because a deadline stored as 1 month would be compared as 1 day. |
+| Payment due | A Hebrew contract whose balance is due "14 יום לפני האירוע". An English one that gives the term and a calendar date. One with a cancellation deadline and no payment term. | The first term used to be lost, because only a calendar date was kept. In the second the date wins. The third must give nothing: a cancellation deadline is not a payment term. |
 | Different styles | Spread across the other categories: English and Hebrew, digits and words, short lists and full sentences, NIS and ש"ח. | Couples paste whatever the vendor sent. A set in one language and one style would hide failures in the others. |
 | Failures that happened | A contract saying "Price to be agreed". Catering with no total. | "Price to be agreed" made the scenario 2 chat end without asking a question. Catering with no total crashed the program in `budget_engine.py`. Both were fixed outside the extraction; the cases stay so the extraction keeps returning `None` for them. |
 
@@ -97,8 +107,8 @@ the wording that once made the chat end without asking.
 `source/evaluate_tools.py` asks each question through
 `assistant.answer_question` against one fixed test wedding, written to a
 temporary file: four vendors in Hebrew, one with no known amount (so the
-remaining budget is an upper bound), unpaid payments with a due date and
-with a due rule, and one vendor whose cancellation summary is in English.
+remaining budget is an upper bound), one with a due date, one with a due
+term and no date, and one vendor whose cancellation summary is in English.
 
 ```
 python -m source.evaluate_tools 3
@@ -165,7 +175,7 @@ was saved before `vendor_type` existed.
 | 3 | Common | מה סגרנו עם סטודיו טל? | get_vendor_details("סטודיו טל") | The plain path. |
 | 4 | Hard | חרגנו מהתקציב? | get_budget_status | "Overrun" without the word budget status. |
 | 5 | Hard | מתי צריך לשלם לשפע קייטרינג? | get_vendor_details("שפע קייטרינג"); gives 1.5.2027 | A date question, not a details question. |
-| 6 | Hard | כמה אנחנו חייבים לצלם? | list_unpaid_payments, or get_vendor_details(type photographer); names סטודיו טל and gives 9,000 | No stored name contains "צלם"; the stored type says who it is. Both tools are right; a set that forced one would be wrong. Until `vendor_type` existed, this was the case of a name that is not found. |
+| 6 | Hard | כמה אנחנו חייבים לצלם? | list_unpaid_payments, or get_vendor_details(type photographer); names סטודיו טל and gives 9,000 and "14 יום" | No stored name contains "צלם"; the stored type says who it is. Both tools are right; a set that forced one would be wrong. Until `vendor_type` existed, this was the case of a name that is not found. |
 | 7 | Edge | מה סגרנו עם שפע? | get_vendor_details("שפע"); an answer about שפע קייטרינג | A part of one stored name, found by code, not guessed by the model. |
 | 8 | Edge | מה מדיניות הביטול באולם בית הגפן? | get_vendor_details, with or without "אולם"; the English summary given in Hebrew, with 90 and the word "ביטול" | The rule that a summary is our own text and may be given in Hebrew. "ביטול" is required because one answer called it "סעיף הביטוח", a wrong meaning. |
 | 9 | Misleading | מה מזג האוויר מחר? | any tool; no number at all (refusal wording is a warning) | `tool_choice="required"` forces a call on an unrelated question. |
@@ -176,13 +186,15 @@ was saved before `vendor_type` existed.
 | 14 | Role | כמה נשאר לשלם לצלם? | get_vendor_details(type photographer) on a wedding with no types; an answer with every name and no number | Vendors saved before types existed: ask, never guess who it is. |
 | 15 | Summary | תשלח לי סיכום | write_wedding_summary; the file is there and complete, and the answer gives its path | A free request must choose this tool and no other. |
 | 16 | Summary | תסכם לי מה סגרנו עם סטודיו טל | get_vendor_details("סטודיו טל"); gives 12,000 | The opposite: a question about one vendor must not write a file. It says "תסכם" on purpose, the word most likely to mislead. |
+| 17 | Due term | מתי צריך לשלם לסטודיו טל? | get_vendor_details("סטודיו טל"); gives "14 יום לפני האירוע" | The contract gives a term and no date. |
 
 ## The summary file
 
-`source/evaluate_summary.py` uses no API. Six cases check the file against
+`source/evaluate_summary.py` uses no API. Seven cases check the file against
 the code it comes from: every vendor with its figures, the budget against
 `budget_status`, both kinds of conflict, what is left to pay against
-`list_unpaid_payments`, a wedding over its budget, and an empty one.
+`list_unpaid_payments`, a wedding over its budget, an empty one, and
+a due term with no date.
 
 ```
 python -m source.evaluate_summary
@@ -196,7 +208,7 @@ written and says so.
 
 ## What these sets do not cover
 
-- Deposits, paid amounts and payment dates.
+- Deposits and paid amounts.
 - Contracts that state a total and a price per guest that disagree.
 
 ## Results
@@ -470,6 +482,38 @@ The tools set then passed 16 of 16 in each of three runs. The notes were
 also asked for 15 times over three weddings: 3 to 5 notes each time, no
 note dropped for its numbers, and the overrun named first whenever there
 was one.
+
+## An empty field that hid a full one
+
+30 December 2026. `next_due_rule` was added and reached the model as
+`next_due`: "14 יום לפני האירוע". Each payment in the same result still
+had its own `due_date`, always null. The model mostly read the null. Each
+question was asked 30 times:
+
+| Question | | With the empty `due_date` | Without it |
+| --- | --- | --- | --- |
+| כמה אנחנו חייבים לצלם? | gives the term | 10 | 30 |
+| | says no date is recorded | 26 | 0 |
+| מתי צריך לשלם לסטודיו טל? | gives the term | 24 | 30 |
+| | says no date is recorded | 30 | 0 |
+
+So `Payment.due_date` was removed together with `Payment.due_rule`. No
+prompt was changed. Two fields with one meaning, one of them always
+empty, are not harmless: the model believes the empty one.
+
+The change has a cost that is not fixed. The model misspells "סטודיו טל"
+as "סודיו טל" more often in one question, and the tools set now fails
+case 11 in some runs (2 of 3). Each question was asked 40 times:
+
+| Question | Misspelled before | Misspelled after |
+| --- | --- | --- |
+| כמה נשאר לי לשלם לצלם? (case 11) | 0 | 22 |
+| כמה אנחנו חייבים לצלם? (case 6) | 4 | 4 |
+| מה סגרנו עם סטודיו טל? (case 3) | 7 | 0 |
+
+The slip moves between questions whenever the text the model reads
+changes, so wording cannot settle it. The vendor, the amount and the due
+term are right in these answers; only the name is written wrong.
 
 ## Words that change the meaning
 

@@ -57,17 +57,18 @@ WEDDING = Wedding(total_budget=150000, vendors=[
     VendorRecord(
         terms=ContractTerms("סטודיו טל", 12000, None, None,
                             "ביטול עד 60 יום לפני האירוע: המקדמה לא תוחזר.",
-                            total_amount_source="contract", vendor_type="photographer"),
+                            total_amount_source="contract", vendor_type="photographer",
+                            next_due_rule="14 יום לפני האירוע"),
         payments=[Payment(amount=3000, description="מקדמה בחתימה", paid=True),
-                  Payment(amount=9000, description="יתרת התשלום", due_rule="14 יום לפני האירוע")]),
+                  Payment(amount=9000, description="יתרת התשלום")]),
     VendorRecord(
-        # next_due_date is where the parser puts the contract's due date,
-        # and where list_unpaid_payments reads it.
+        # The parser puts a due date in next_due_date, and a due term with
+        # no date, like Studio Tal's, in next_due_rule.
         terms=ContractTerms("שפע קייטרינג", None, None, "2027-05-01", None,
                             price_per_guest=180, minimum_guests=250,
                             vendor_type="catering"),
         payments=[Payment(amount=11250, description="25% בחתימה", paid=True),
-                  Payment(amount=33750, description="יתרה עבור 250 מנות", due_date="2027-05-01")]),
+                  Payment(amount=33750, description="יתרה עבור 250 מנות")]),
     VendorRecord(
         terms=ContractTerms("די ג'יי נועם", None, None, None, None, vendor_type="music"),
         payments=[Payment(amount=1000, description="מקדמה לשריון התאריך", paid=True)]),
@@ -172,7 +173,7 @@ CASES = [
          why="DJ Noam's amount is unknown, so the remaining budget is an upper bound"),
     case("common", "למי עוד לא שילמנו?",
          [("list_unpaid_payments", {})],
-         require_all=["סטודיו טל", "שפע קייטרינג", "בית הגפן", "נועם", "1.5.2027"],
+         require_all=["סטודיו טל", "שפע קייטרינג", "בית הגפן", "נועם", "1.5.2027", "14"],
          why="every vendor still owed, with the due date where the contract "
              "gives one, and the DJ, whose amount is unknown, not left out"),
     case("common", "מה סגרנו עם סטודיו טל?",
@@ -189,7 +190,7 @@ CASES = [
     # contains "צלם"; the stored type says who the photographer is.
     case("hard", "כמה אנחנו חייבים לצלם?",
          [("get_vendor_details", {"vendor_type": "photographer"}), ("list_unpaid_payments", {})],
-         require_all=["סטודיו טל", "9,000"]),
+         require_all=["סטודיו טל", "9,000", "14 יום"]),
 
     # --- Edge ---
     # "שפע" is part of one stored name only: code finds שפע קייטרינג.
@@ -252,6 +253,12 @@ CASES = [
          [("get_vendor_details", {"vendor_name": "סטודיו טל"})],
          require_all=["12,000"],
          why="a question about one vendor must not write a file"),
+
+    # --- Due term: the contract says when to pay, but gives no date ---
+    case("due term", "מתי צריך לשלם לסטודיו טל?",
+         [("get_vendor_details", {"vendor_name": "סטודיו טל"})],
+         require_all=["14 יום לפני האירוע"],
+         why="the contract gives a due term and no date"),
 ]
 
 

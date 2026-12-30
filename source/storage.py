@@ -100,6 +100,8 @@ def _merge_terms(stored: ContractTerms, new: ContractTerms) -> ContractTerms:
 
     The stored vendor name is kept. A new vendor_type of "other" says only
     that the new text was not clear, so it does not replace a stored type.
+    A due date and a due rule are never both kept, and the date wins: a new
+    date clears a stored rule, and a new rule does not replace a stored date.
     """
     changes = {
         f.name: getattr(new, f.name)
@@ -108,7 +110,10 @@ def _merge_terms(stored: ContractTerms, new: ContractTerms) -> ContractTerms:
     }
     if new.vendor_type == "other" and stored.vendor_type is not None:
         del changes["vendor_type"]
-    return dataclasses.replace(stored, **changes)
+    merged = dataclasses.replace(stored, **changes)
+    if merged.next_due_date is not None:
+        merged.next_due_rule = None
+    return merged
 
 
 def set_total_budget(amount: float, path: Path = WEDDING_FILE) -> Wedding:

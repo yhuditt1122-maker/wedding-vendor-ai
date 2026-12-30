@@ -44,6 +44,12 @@ a value: if a term is not stated explicitly, return null for it.
   The value is always in whole days, also when the contract uses another
   unit: a week is 7, two weeks are 14, a month is 30. This change of unit
   is the only conversion you may make.
+- next_due_rule: when the next payment after signing is due, copied in the
+  contract's own words and language, only if the contract gives that term
+  without a calendar date ("on the day of the event"). If it gives a
+  calendar date, fill next_due_date and return null here. If it does not
+  say when the payment is due, return null. A cancellation or guest count
+  deadline is not a payment term.
 Copy numbers as written. Apart from that one conversion, do not multiply,
 add or fill in any value.
 Amounts are plain numbers in the contract's currency, without symbols."""
@@ -66,6 +72,7 @@ class ExtractedTerms(BaseModel):
     capacity: Optional[int] = Field(None, description="Most guests the vendor or place can take; an upper limit")
     vendor_type: VendorType = Field(description="The kind of vendor; other if the contract does not make it clear")
     final_count_days_before: Optional[int] = Field(None, description="Days before the event the final guest count is due, only if stated")
+    next_due_rule: Optional[str] = Field(None, description="When the next payment is due, in the contract's words, only if there is no calendar date")
 
 
 def extract_contract_terms(contract_text: str) -> ContractTerms:
@@ -83,6 +90,8 @@ def extract_contract_terms(contract_text: str) -> ContractTerms:
     if terms is None:
         raise ValueError("The model did not return structured contract terms.")
     contract = ContractTerms(**terms.model_dump())
+    if contract.next_due_date is not None:
+        contract.next_due_rule = None  # the date wins, whatever the model returned
     if contract.total_amount is not None:
         contract.total_amount_source = "contract"
     return contract

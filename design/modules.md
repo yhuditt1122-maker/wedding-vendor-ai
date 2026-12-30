@@ -121,10 +121,9 @@ share one record. main.py asks the couple for the budget only when none
 is stored.
 
 A VendorRecord holds the ContractTerms as extracted and a list of
-Payment. A Payment has an amount, a description of what it is for, a
-due_date (YYYY-MM-DD) when a calendar date is known, a due_rule with the
-due term as the contract words it ("14 days before the event"), and
-whether it is paid.
+Payment. A Payment has an amount, a description of what it is for, and
+whether it is paid. When the next payment is due is in the terms; see
+"When the next payment is due".
 
 ### Saving a vendor under a similar name
 
@@ -189,8 +188,7 @@ numbers itself.
 ### What is left to pay
 
 `list_unpaid_payments` reports, for every vendor not yet paid in full,
-what is left to pay it and the contract's `next_due_date` when one is
-known. The amount is `budget_engine.vendor_left_to_pay`: the vendor's
+what is left to pay it and when the contract says that is due. The amount is `budget_engine.vendor_left_to_pay`: the vendor's
 total less what was paid to it, the same figure `budget_status` adds up
 into left_to_pay. So "who haven't we paid" and "how much is left to
 pay" cannot contradict each other. A vendor whose total is unknown is
@@ -204,12 +202,45 @@ We did not fix that by saving the balance as an unpaid Payment. A
 balance is derived from two numbers; a Payment records what the
 contract says.
 
-The real fix is for the parser to extract the contract's payment
-schedule, since the deposit and the balance, with their due terms, are
-both written in the contract ("היתרה תשולם 14 יום לפני האירוע"). Today
-that due term is lost: `next_due_date` holds a calendar date only. That
-is module 3 work, and it means running the contract evaluation set
-again.
+Not implemented: extracting the contract's whole payment schedule. Only
+the next payment's due term is kept, not each payment with its amount.
+
+### When the next payment is due
+
+Two fields of ContractTerms say it, and at most one of them is filled:
+
+- `next_due_date`, when the contract gives a calendar date.
+- `next_due_rule`, the term in the contract's own words ("14 יום לפני
+  האירוע"), only when it gives no date.
+
+The date wins, in code: contract_parser.py drops a rule that comes with a
+date, and an update in storage.py clears a stored rule when a date
+arrives and does not replace a stored date with a rule.
+`display.next_due` gives the one to show. The summary file and the tools
+use it, so the model gets one value, `next_due`, and never has to choose.
+
+Payment used to have a `due_rule` and a `due_date` for this. Nothing ever
+filled them, and both were removed:
+
+- The term belongs to what is still owed. The stored Payments are sums
+  already paid; keeping the term there would mean saving the balance as
+  an unpaid Payment, which we decided against (above), and is impossible
+  when the total is unknown.
+- An update keeps a vendor's payments and changes its terms, so entering
+  a contract again could never correct a term kept in a Payment.
+- An empty twin misleads the model: see design/evaluation.md, "An empty
+  field that hid a full one".
+
+Known limits:
+
+- A vendor stored before `next_due_rule` existed has none until its
+  contract is entered again.
+- If a new contract replaces a stored date with a term, the old date
+  stays.
+- A term is shown as the contract words it, so an English contract gives
+  an English term in the summary file.
+- When a contract gives only a term for a payment on signing, that is the
+  term kept ("בעת החתימה"), even though the couple has probably signed.
 
 ## Calling the model with tools
 
@@ -307,8 +338,7 @@ told to copy them as written. Asking the model to format a number would
 have it touch the number. Only the model reads the tool output;
 budget_engine.py and main.py keep real numbers.
 
-Values the code creates (a payment's description, its due_rule) are
-written in Hebrew from the start.
+Values the code creates (a payment's description) are written in Hebrew from the start.
 
 The cancellation policy reaches the model as cancellation_policy_summary,
 because that is what it is: contract_parser.py asks for the terms "in
