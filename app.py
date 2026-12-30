@@ -10,7 +10,6 @@ is served to this computer only, and keeps nothing between visitors.
 import json
 import os
 import sys
-from pathlib import Path
 
 # Gradio reports usage to its makers unless told not to, before the import.
 os.environ["GRADIO_ANALYTICS_ENABLED"] = "False"
@@ -23,8 +22,6 @@ from source.budget_engine import budget_status
 from source.budget_tools import write_wedding_summary
 from source.display import shekels
 from source.storage import WEDDING_FILE, load_wedding
-
-NOTES_HEADING = "שימו לב"  # as source/summary.py writes it
 
 NO_CONTRACTS_HERE = (
     "הזנת חוזה חדש אינה זמינה בממשק הזה ומתבצעת מהקוד, "
@@ -81,13 +78,11 @@ def create_summary() -> str:
     """Write the summary file; show its path and the notes in it."""
     try:
         result = write_wedding_summary(WEDDING_FILE)
-        text = Path(result["file"]).read_text(encoding="utf-8")
     except OSError as error:
         print(f"No summary: {error}")
         return "לא הצלחנו לכתוב את קובץ הסיכום. אם הוא פתוח בתוכנה אחרת, סגרו אותו ונסו שוב."
-    print(f"[tool] write_wedding_summary() -> {result}")
-    # The tool returns the path, not the notes: they are the first section.
-    notes = text.split(f"\n{NOTES_HEADING}\n", 1)[1].split("\n\n", 1)[0].split("\n", 1)[1]
+    print(f"[tool] write_wedding_summary() | name fixes: {result['name_fixes']}")
+    notes = "\n".join(f"- {note}" for note in result["notes"]) or "אין הערות."
     return (f"**הסיכום נכתב לקובץ:** `{result['file']}`\n\n"
             f"**ספקים בסיכום:** {result['vendor_count']}\n\n"
             f"**הערות:**\n\n{notes}")

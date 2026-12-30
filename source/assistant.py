@@ -257,7 +257,9 @@ def answer_question(question: str, path: Path = WEDDING_FILE) -> Answer:
         args = json.loads(call.function.arguments or "{}")
         output = name2func[call.function.name](**args)
         if call.function.name == "write_wedding_summary":
-            name_fixes += output.pop("name_fixes")  # for measuring, not for the model
+            # Not for the model: it says where the file is, not what is in it.
+            name_fixes += output.pop("name_fixes")
+            output.pop("notes")
         result = json.dumps(output, ensure_ascii=False)
         log.info("tool %s args=%s result=%s", call.function.name, args, result)
         tool_calls.append(ToolCall(call.function.name, args, result))

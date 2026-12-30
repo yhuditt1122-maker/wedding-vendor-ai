@@ -158,6 +158,8 @@ def summary_was_written(calls, answer) -> tuple[list[str], list[str]]:
     result = json.loads(calls[0][2])
     text = Path(result["file"]).read_text(encoding="utf-8")
     problems = []
+    if set(result) != {"file", "vendor_count"}:
+        problems.append(f"the model saw more than it should: {sorted(result)}")
     if result["file"] not in answer:
         problems.append("the path is not in the answer as written")
     if str(result["vendor_count"]) not in answer.replace(result["file"], ""):

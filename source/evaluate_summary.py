@@ -174,7 +174,10 @@ def tool_with_fake_model(answer, wedding: Wedding = WEDDING) -> tuple[list[str],
             text = Path(result["file"]).read_text(encoding="utf-8")
     finally:
         summary_notes.OpenAI = real_openai
-    return section(text, "שימו לב").split("\n"), len(calls), result
+    lines = section(text, "שימו לב").split("\n")
+    # The tool returns the notes that are in the file, whatever the model did.
+    assert lines == ([f"- {note}" for note in result["notes"]] or ["אין הערות."]), (lines, result["notes"])
+    return lines, len(calls), result
 
 
 def notes_are_capped() -> list[tuple]:
@@ -185,6 +188,7 @@ def notes_are_capped() -> list[tuple]:
         ("one call to the model", calls, 1),
         ("the tool returns the file and the vendor count",
          (Path(result["file"]).name, result["vendor_count"]), ("summary.txt", 4)),
+        ("and the notes", result["notes"], [f"הערה {w}" for w in words[:5]]),
     ]
 
 

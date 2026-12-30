@@ -161,13 +161,15 @@ NOTES_UNAVAILABLE = "לא הצלחנו להכין הערות הפעם. שאר ה
 
 
 def write_wedding_summary(path: Path = WEDDING_FILE) -> dict:
-    """Write the summary file beside the wedding file; return where it is
-    and how many vendors are in it.
+    """Write the summary file beside the wedding file; return where it is,
+    how many vendors are in it, and the notes as they were written there.
 
     The notes are an extra: if the model gives none that can be used, the
     file is still written, and says so in their place. A misspelled vendor
     name in a note is put right as in an answer; name_fixes counts them.
-    It is for measuring, and assistant.py takes it out of what the model sees.
+
+    notes is for whoever shows them, and name_fixes for measuring.
+    assistant.py takes both out of what the model sees.
     """
     summary = build_summary(load_wedding(path))
     notes = []
@@ -188,5 +190,6 @@ def write_wedding_summary(path: Path = WEDDING_FILE) -> dict:
     return {
         "file": written.as_posix(),
         "vendor_count": len(summary.vendors),
+        "notes": notes,
         "name_fixes": name_fixes,
     }
